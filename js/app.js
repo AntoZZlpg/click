@@ -177,6 +177,7 @@ export function startApp({ store, sound }) {
     if (!sheet.open) {
       opener = from || document.activeElement;
       sheet.showModal();
+      document.dispatchEvent(new Event('click:toplayer'));
       requestAnimationFrame(() => requestAnimationFrame(() => sheet.classList.add('is-open')));
       sound.play('open');
     } else {
@@ -262,6 +263,7 @@ export function startApp({ store, sound }) {
     if (!a || !b) return;
     $('compareBody').innerHTML = compareHTML(a, b);
     dlg.showModal();
+    document.dispatchEvent(new Event('click:toplayer'));
     requestAnimationFrame(() => requestAnimationFrame(() => dlg.classList.add('is-open')));
     sound.play('open');
   });
@@ -306,7 +308,7 @@ export function startApp({ store, sound }) {
       const visible = tiles.filter(t => { const r = t.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; });
       const pool = visible.length > 1 ? visible : tiles;
       let delay = 45, prev = null;
-      for (let step = 0; step < 14; step++) {
+      for (let step = 0; step < 10; step++) {
         let t;
         do { t = pool[Math.floor(Math.random() * pool.length)]; } while (t === prev && pool.length > 1);
         prev?.classList.remove('is-picked');
@@ -314,14 +316,14 @@ export function startApp({ store, sound }) {
         prev = t;
         sound.play('tick');
         await new Promise(r => setTimeout(r, delay));
-        delay *= 1.2;
+        delay *= 1.15;
       }
       prev?.classList.remove('is-picked');
       const final = tiles[pick];
       final.classList.add('is-picked');
       final.scrollIntoView({ block: 'center', behavior: 'smooth' });
       sound.play('pop');
-      await new Promise(r => setTimeout(r, 520));
+      await new Promise(r => setTimeout(r, 350));
       final.classList.remove('is-picked');
     }
     rolling = false;

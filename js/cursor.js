@@ -11,6 +11,10 @@ export function initCursor() {
   const hand = document.getElementById('hand');
   const root = document.documentElement;
   root.classList.add('has-hand');
+  // El cursor vive en la capa superior para quedar por encima de los diálogos modales.
+  const raise = () => { try { if (hand.matches(':popover-open')) hand.hidePopover(); hand.showPopover(); } catch { /* sin popover: queda como capa fija */ } };
+  raise();
+  document.addEventListener('click:toplayer', raise);
 
   let x = -100, y = -100, tx = -100, ty = -100, tilt = 0, seen = false;
   const sticks = [...document.querySelectorAll('[data-stick] .stick__cap')];

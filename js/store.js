@@ -1,6 +1,10 @@
 const PREFIX = 'click.';
 
-export function createStore(storage = globalThis.localStorage) {
+function defaultStorage() {
+  try { return globalThis.localStorage ?? null; } catch { return null; }
+}
+
+export function createStore(storage = defaultStorage()) {
   const mem = new Map();
 
   function read(key, fallback) {

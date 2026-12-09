@@ -135,3 +135,67 @@ test('touch devices keep the native cursor and fit the screen', async () => {
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('blocked localStorage still shows the app (no stuck boot)', async () => {
+  const c = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  await serve(c);
+  await c.addInitScript(() => Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('denied', 'SecurityError'); } }));
+  const p = await c.newPage();
+  await p.goto(ORIGIN + '/');
+  await p.waitForTimeout(600);
+  if (await p.isVisible('#bootSkip')) await p.click('#bootSkip');
+  await p.waitForSelector('#boot', { state: 'hidden', timeout: 3000 });
+  assert.equal(await p.locator('.tile').count(), 70);
+  await c.close();
+});
+
+test('hand cursor stays on top of open dialogs', async () => {
+  const { page, ctx } = await open();
+  await page.mouse.move(400, 400);
+  await page.click('.tile >> nth=0');
+  await page.waitForSelector('#sheet[open]');
+  await page.mouse.move(1100, 500);
+  await page.waitForTimeout(100);
+  const ok = await page.evaluate(() => {
+    const h = document.getElementById('hand');
+    return h.classList.contains('is-visible') && h.matches(':popover-open');
+  });
+  assert.equal(ok, true);
+  await ctx.close();
+});
+
+test('app behind the boot screen is inert', async () => {
+  const c = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  await serve(c);
+  const p = await c.newPage();
+  await p.goto(ORIGIN + '/');
+  await p.waitForTimeout(300);
+  assert.equal(await p.evaluate(() => document.querySelector('.shell').inert), true);
+  await p.click('#bootSkip');
+  await p.waitForSelector('#boot', { state: 'hidden' });
+  assert.equal(await p.evaluate(() => document.querySelector('.shell').inert), false);
+  await c.close();
+});
+
+test('repeat-visit boot is short', async () => {
+  const c = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  await serve(c);
+  await c.addInitScript(() => {
+    localStorage.setItem('click.booted', 'true');
+    new MutationObserver(() => {
+      if (document.getElementById('boot')?.hidden && !window.__hiddenAt) window.__hiddenAt = performance.now();
+    }).observe(document, { attributes: true, subtree: true });
+  });
+  const p = await c.newPage();
+  await p.goto(ORIGIN + '/');
+  await p.waitForSelector('#boot', { state: 'hidden', timeout: 5000 });
+  const ms = await p.evaluate(() => window.__hiddenAt - performance.getEntriesByType('navigation')[0].domContentLoadedEventEnd);
+  assert.ok(ms < 1000, `boot took ${ms}ms`);
+  await c.close();
+});
+
+test('viewport meta does not ask for edge-to-edge without safe-area padding', async () => {
+  const { page, ctx } = await open();
+  assert.ok(!(await page.getAttribute('meta[name="viewport"]', 'content')).includes('viewport-fit'));
+  await ctx.close();
+});

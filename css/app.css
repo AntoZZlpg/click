@@ -441,6 +441,7 @@ dialog { color: var(--ink); }
 .hand svg { transform-origin: 12.5px 2.5px; transition: transform 160ms var(--ease-spring); filter: drop-shadow(2px 4px 3px rgba(0, 0, 0, 0.28)); }
 .hand__cuff { fill: var(--blue); }
 .hand.is-visible { opacity: 1; }
+.hand[popover] { inset: auto; left: 0; top: 0; width: auto; height: auto; margin: 0; padding: 0; border: 0; background: transparent; overflow: visible; color: inherit; }
 .hand.is-hover svg { transform: scale(1.12) rotate(-6deg); }
 .hand.is-down svg { transform: scale(0.88); transition-duration: 80ms; }
 html.has-hand, html.has-hand * { cursor: none !important; }
