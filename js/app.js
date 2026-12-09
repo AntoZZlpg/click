@@ -3,7 +3,7 @@ import { filterGames, allGenres } from './search.js';
 import { coverHTML, esc } from './cover.js';
 import { COVERS } from './covers.js';
 import { runBoot } from './boot.js';
-import { motionOn, enterPage, enterTiles, initTilt, moveInk, moveThumb, countUp, enterSheet, burst, bump, pop, rise, win, themeReveal } from './motion.js';
+import { motionOn, enterPage, enterTiles, initTilt, moveInk, moveThumb, countUp, enterSheet, openWindow, closeWindow, burst, bump, pop, rise, win, themeReveal } from './motion.js';
 
 const $ = id => document.getElementById(id);
 const byId = new Map(GAMES.map(g => [g.id, g]));
@@ -171,11 +171,13 @@ export function startApp({ store, sound }) {
     const similar = GAMES.filter(o => o.id !== g.id && o.genres.includes(g.genres[0]))
       .sort((a, b) => b.score - a.score).slice(0, 4);
     const pressed = k => (k === 'compare' ? store.compare().includes(g.id) : store.has(k, g.id));
-    return `<div class="sheet__top"><button class="icon-btn" type="button" data-close aria-label="Cerrar ficha">${ICONS.close}</button></div>
+    return `<button class="icon-btn sheet__close" type="button" data-close aria-label="Cerrar ficha">${ICONS.close}</button>
       <div class="d-hero" style="--c:${g.color}">
         ${COVERS[g.id] ? `<div class="d-hero__bg" aria-hidden="true"><img src="${COVERS[g.id].file}" alt=""></div>` : ''}
         <div class="d-hero__card">${coverHTML(g, 'md')}</div>
+        <span class="d-hero__score" aria-hidden="true"><b>${g.score}</b>nota</span>
       </div>
+      <div class="d-info">
       <h2 class="d-title" id="sheetTitle">${esc(g.title)}</h2>
       <p class="d-dev">${esc(g.dev)} para ${g.platform === 'Switch 2' ? 'Switch 2' : 'Switch (también funciona en Switch 2)'}</p>
       <ul class="d-stats">
@@ -190,7 +192,8 @@ export function startApp({ store, sound }) {
         const on = pressed(a.key);
         return `<button class="act" type="button" data-act="${a.key}" aria-pressed="${on}" data-on="${a.on}" data-off="${a.off}">${ICONS[a.key]}<span>${on ? a.on : a.off}</span></button>`;
       }).join('')}</div>
-      ${similar.length ? `<section class="d-similar"><h3>Si te gusta, prueba</h3><ul>${similar.map(s => `<li><button type="button" data-open="${s.id}" aria-label="${esc(s.title)}">${coverHTML(s, 'sm')}<span class="n" aria-hidden="true">${esc(s.title)}</span></button></li>`).join('')}</ul></section>` : ''}`;
+      ${similar.length ? `<section class="d-similar"><h3>Si te gusta, prueba</h3><ul>${similar.map(s => `<li><button type="button" data-open="${s.id}" aria-label="${esc(s.title)}">${coverHTML(s, 'sm')}<span class="n" aria-hidden="true">${esc(s.title)}</span></button></li>`).join('')}</ul></section>` : ''}
+      </div>`;
   }
 
   function openDetail(id, from) {
@@ -198,30 +201,36 @@ export function startApp({ store, sound }) {
     if (!g) return;
     openId = id;
     const body = $('sheetBody');
+    const wasOpen = sheet.open;
+    const fromCover = !wasOpen && from?.closest?.('.tile')?.querySelector('.cover');
     body.innerHTML = detailHTML(g);
     body.scrollTop = 0;
+    body.querySelector('.d-info').scrollTop = 0;
     markLoaded();
-    enterSheet(body);
     body.querySelectorAll('.d-stats b[data-to]').forEach((b, i) => setTimeout(() =>
       countUp(b, Number(b.dataset.to), { duration: 700, format: v => (b.dataset.fmt === 'h' ? `~${v} h` : String(v)) }), 220 + i * 60));
-    if (!sheet.open) {
+    if (!wasOpen) {
       opener = from || document.activeElement;
       sheet.showModal();
       document.dispatchEvent(new Event('click:toplayer'));
-      requestAnimationFrame(() => requestAnimationFrame(() => sheet.classList.add('is-open')));
+      requestAnimationFrame(() => sheet.classList.add('is-open'));
+      openWindow(sheet, body.querySelector('.d-hero__card'), fromCover);
       sound.play('open');
     } else {
       sound.play('tick');
     }
+    enterSheet(body, { flown: !!fromCover });
     sheet.querySelector('[data-close]').focus({ preventScroll: true });
   }
 
+  let closing = false;
   function closeSheet() {
-    if (!sheet.open) return;
+    if (!sheet.open || closing) return;
+    closing = true;
     sheet.classList.remove('is-open');
     sound.play('close');
-    const done = () => { sheet.close(); openId = null; render({ animate: false }); restoreFocus(); };
-    if (reduced()) done(); else setTimeout(done, 300);
+    const done = () => { closing = false; sheet.close(); openId = null; render({ animate: false }); restoreFocus(); };
+    closeWindow(sheet, done);
   }
   function restoreFocus() {
     const target = opener && document.contains(opener) ? opener : grid.querySelector(`[data-id="${CSS.escape(opener?.dataset?.id || '')}"]`);

@@ -31,14 +31,34 @@ export function enterPage(sound) {
 }
 
 // ---------- Tarjetas en cascada ----------
+let revealer = null;
 export function enterTiles(tiles, { delay = 0, step = 14, max = 18, fast = false } = {}) {
   if (!motionOn()) return;
-  [...tiles].slice(0, max).forEach((t, i) => {
+  revealer?.disconnect();
+  const vh = window.innerHeight;
+  const now = [], later = [];
+  for (const t of tiles) (t.getBoundingClientRect().top < vh ? now : later).push(t);
+  now.slice(0, max).forEach((t, i) => {
     anim(t, fast
       ? [{ transform: 'translateY(14px) scale(0.96)', opacity: 0 }, { transform: 'none', opacity: 1 }]
       : [{ transform: 'translateY(38px) scale(0.9) rotate(-2deg)', opacity: 0 }, { transform: 'none', opacity: 1 }],
     { duration: fast ? 300 : 640, delay: delay + i * step, easing: fast ? EASE.out : EASE.springSoft });
   });
+  // Las de más abajo entran saltando cuando llegan a la pantalla.
+  if (!later.length || !('IntersectionObserver' in window)) return;
+  revealer = new IntersectionObserver(entries => {
+    let n = 0;
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      const t = e.target;
+      revealer.unobserve(t);
+      t.classList.remove('is-waiting');
+      const r = (n % 2 ? 2.5 : -2.5);
+      anim(t, [{ transform: `translateY(48px) scale(0.86) rotate(${r}deg)`, opacity: 0 }, { transform: 'none', opacity: 1 }],
+        { duration: 640, delay: Math.min(n++, 6) * 60, easing: EASE.springSoft });
+    }
+  }, { rootMargin: '0px 0px -6% 0px' });
+  for (const t of later) { t.classList.add('is-waiting'); revealer.observe(t); }
 }
 
 // ---------- Inclinación 3D de las tarjetas siguiendo el ratón ----------
@@ -101,16 +121,48 @@ export function countUp(el, to, { from = 0, duration = 650, format = v => String
 }
 
 // ---------- Ficha: entra por partes ----------
-export function enterSheet(body) {
+export function enterSheet(body, { flown = false } = {}) {
   if (!motionOn()) return;
   const hero = body.querySelector('.d-hero');
   const card = body.querySelector('.d-hero__card');
   const bg = body.querySelector('.d-hero__bg');
-  anim(hero, [{ transform: 'scale(0.94)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 420, delay: 60, easing: EASE.out });
-  anim(bg, [{ transform: 'scale(1.35)' }, { transform: 'scale(1.15)' }], { duration: 900, delay: 60, easing: EASE.out });
-  anim(card, [{ transform: 'translateY(40px) rotate(-10deg) scale(0.85)', opacity: 0 }, { transform: 'rotate(-3deg)', opacity: 1 }], { duration: 700, delay: 140, easing: EASE.springSoft });
+  anim(bg, [{ transform: 'scale(1.5)', opacity: 0 }, { transform: 'scale(1.15)', opacity: 1 }], { duration: 900, delay: 40, easing: EASE.out });
+  if (!flown) {
+    anim(hero, [{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'ease' });
+    anim(card, [{ transform: 'translateY(40px) rotate(-10deg) scale(0.85)', opacity: 0 }, { transform: 'rotate(-3deg)', opacity: 1 }], { duration: 700, delay: 80, easing: EASE.springSoft });
+  }
+  anim(body.querySelector('.d-hero__score'), [{ transform: 'scale(0) rotate(-40deg)' }, { transform: 'none' }], { duration: 560, delay: 480, easing: EASE.spring });
   [...body.querySelectorAll('.d-title, .d-dev, .d-stats li, .d-blurb, .d-genres, .act, .d-similar li')].forEach((el, i) =>
-    anim(el, [{ transform: 'translateY(16px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 380, delay: 200 + Math.min(i, 14) * 34, easing: EASE.out }));
+    anim(el, [{ transform: 'translateX(24px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 420, delay: 160 + Math.min(i, 14) * 32, easing: EASE.out }));
+}
+
+// ---------- Ventana central: aparece y la portada vuela desde su casilla ----------
+export function openWindow(win, card, fromCover) {
+  if (!motionOn()) return;
+  anim(win, [{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: 'ease' });
+  anim(win, [{ transform: 'translateY(14px) scale(0.96)' }, { transform: 'none' }], { duration: 460, easing: EASE.springSoft, composite: 'add' });
+  if (!fromCover || !card) return;
+  const r1 = fromCover.getBoundingClientRect();
+  const r2 = card.getBoundingClientRect();
+  if (!r1.width || !card.offsetWidth) return;
+  const dx = r1.left + r1.width / 2 - (r2.left + r2.width / 2);
+  const dy = r1.top + r1.height / 2 - (r2.top + r2.height / 2);
+  const k = r1.width / card.offsetWidth;
+  fromCover.style.visibility = 'hidden';
+  const a = card.animate([
+    { transform: `translate(${dx}px, ${dy}px) scale(${k})` },
+    { transform: 'translate(0, 0) scale(1.06) rotate(-6deg)', offset: 0.72 },
+    { transform: 'rotate(-3deg)' },
+  ], { duration: 640, easing: EASE.out });
+  const show = () => { fromCover.style.visibility = ''; };
+  a.finished.then(show, show);
+}
+
+export function closeWindow(win, done) {
+  if (!motionOn()) { done(); return; }
+  const a = win.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(10px) scale(0.96)' }], { duration: 200, easing: EASE.out, fill: 'forwards' });
+  const end = () => { done(); a.cancel(); };
+  a.finished.then(end, end);
 }
 
 // ---------- Estallido de partículas ----------
@@ -124,13 +176,14 @@ export function burst(host, { colors = ['#FF4554', '#00C3E3', '#FFD23F'], count 
   host.appendChild(layer);
   const anims = Array.from({ length: count }, (_, i) => {
     const p = document.createElement('i');
+    if (i % 3 === 0) p.className = 'star';
     p.style.background = colors[i % colors.length];
     layer.appendChild(p);
     const a = (i / count) * Math.PI * 2 + Math.random() * 0.4;
-    const d = 34 + Math.random() * 30;
+    const d = 40 + Math.random() * 38;
     return p.animate([
       { transform: 'translate(-50%, -50%) scale(1)', opacity: 1 },
-      { transform: `translate(calc(-50% + ${Math.cos(a) * d}px), calc(-50% + ${Math.sin(a) * d}px)) scale(0.2)`, opacity: 0 },
+      { transform: `translate(calc(-50% + ${Math.cos(a) * d}px), calc(-50% + ${Math.sin(a) * d}px)) scale(0.2) rotate(${i % 3 === 0 ? 180 : 0}deg)`, opacity: 0 },
     ], { duration: 560 + Math.random() * 200, easing: EASE.out, fill: 'forwards' });
   });
   Promise.all(anims.map(a => a.finished)).then(() => layer.remove()).catch(() => layer.remove());

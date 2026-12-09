@@ -21,14 +21,20 @@ test('every game renders a real photo or a designed cover', () => {
 
 test('games with a real cover use the photo, others fall back to the designed cover', () => {
   const botw = GAMES.find(g => g.id === 'botw');
-  const mc = GAMES.find(g => g.id === 'minecraft');
   const a = coverHTML(botw, 'sm');
   assert.match(a, /<img[^>]+src="assets\/covers\/botw\.webp"/);
   assert.match(a, /loading="lazy"/);
   assert.match(a, /cover--photo/);
-  const b = coverHTML(mc, 'sm');
+  const b = coverHTML({ ...botw, id: 'sin-portada' }, 'sm');
   assert.ok(!b.includes('<img'));
   assert.match(b, /<svg/);
+});
+
+import { COVERS } from '../js/covers.js';
+import { existsSync } from 'node:fs';
+test('all 70 games have a real cover file', () => {
+  const missing = GAMES.filter(g => !COVERS[g.id] || !existsSync(new URL('../' + COVERS[g.id].file, import.meta.url)));
+  assert.deepEqual(missing.map(g => g.id), []);
 });
 
 import { textOn } from '../js/cover.js';

@@ -52,6 +52,8 @@ function noise({ at = 0, dur = 0.03, vol = 0.2, freq = 2500 } = {}) {
 const SOUNDS = {
   // El "clic" de encajar: dos golpes secos de plástico.
   click: () => { noise({ freq: 3200, vol: 0.5, dur: 0.025 }); noise({ at: 0.045, freq: 1900, vol: 0.4, dur: 0.035 }); tone(180, { type: 'triangle', at: 0.045, dur: 0.05, vol: 0.12 }); },
+  // Tic suave al pasar por encima de algo pulsable.
+  hover: () => tone(1760, { type: 'sine', dur: 0.018, vol: 0.025 }),
   tick: () => tone(1320, { type: 'sine', dur: 0.025, vol: 0.05 }),
   open: () => tone(520, { type: 'sine', dur: 0.09, vol: 0.08, to: 880 }),
   close: () => tone(820, { type: 'sine', dur: 0.08, vol: 0.07, to: 480 }),

@@ -8,7 +8,7 @@ document.documentElement.dataset.ready = '1';
 const store = createStore();
 try {
   sound.setMuted(store.get('muted', false));
-  initCursor();
+  initCursor({ sound });
   const app = startApp({ store, sound });
   runBoot({ store, sound }).then(() => app.afterBoot());
 } catch (err) {

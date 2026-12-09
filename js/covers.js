@@ -1,5 +1,6 @@
 // Carátulas reales (miniaturas de Wikipedia; propiedad de sus editoras).
 // Generado por tools/fetch-covers.py. Los juegos sin entrada usan la portada diseñada.
+// minecraft, itb, mvdk, smrpg, kirby-rtdl, mpr y galaxy: recompuestas a 3:4 con tools/compose-covers.py.
 export const COVERS = {
   'acnh': { file: 'assets/covers/acnh.webp', source: "https://en.wikipedia.org/wiki/Animal_Crossing:_New_Horizons" },
   'astral': { file: 'assets/covers/astral.webp', source: "https://en.wikipedia.org/wiki/Astral_Chain" },
@@ -63,4 +64,12 @@ export const COVERS = {
   'wonder': { file: 'assets/covers/wonder.webp', source: "https://en.wikipedia.org/wiki/Super_Mario_Bros._Wonder" },
   'xc3': { file: 'assets/covers/xc3.webp', source: "https://en.wikipedia.org/wiki/Xenoblade_Chronicles_3" },
   'xcde': { file: 'assets/covers/xcde.webp', source: "https://en.wikipedia.org/wiki/Xenoblade_Chronicles_(video_game)" },
+  'minecraft': { file: 'assets/covers/minecraft.webp', source: "https://en.wikipedia.org/wiki/Minecraft" },
+  'fallguys': { file: 'assets/covers/fallguys.webp', source: "https://en.wikipedia.org/wiki/Fall_Guys" },
+  'galaxy': { file: 'assets/covers/galaxy.webp', source: "https://en.wikipedia.org/wiki/Super_Mario_Galaxy" },
+  'itb': { file: 'assets/covers/itb.webp', source: "https://en.wikipedia.org/wiki/Into_the_Breach" },
+  'smrpg': { file: 'assets/covers/smrpg.webp', source: "https://en.wikipedia.org/wiki/Super_Mario_RPG" },
+  'kirby-rtdl': { file: 'assets/covers/kirby-rtdl.webp', source: "https://en.wikipedia.org/wiki/Kirby's_Return_to_Dream_Land" },
+  'mvdk': { file: 'assets/covers/mvdk.webp', source: "https://en.wikipedia.org/wiki/Mario_vs._Donkey_Kong" },
+  'mpr': { file: 'assets/covers/mpr.webp', source: "https://en.wikipedia.org/wiki/Metroid_Prime" },
 };

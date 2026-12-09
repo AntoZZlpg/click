@@ -274,3 +274,43 @@ test('segmented thumb sits under the checked option', async () => {
   assert.ok(await check() < 2, 'thumb under "Switch 2"');
   await ctx.close();
 });
+
+test('detail opens as a centered window, on desktop and on a phone', async () => {
+  for (const opts of [{}, { ...devices['iPhone 13'] }]) {
+    const { page, ctx, errors } = await open(opts);
+    await page.click('.tile >> nth=3');
+    await page.waitForSelector('#sheet[open]');
+    await page.waitForTimeout(700);
+    const m = await page.evaluate(() => {
+      const r = document.getElementById('sheet').getBoundingClientRect();
+      return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, vw: innerWidth, vh: innerHeight, w: r.width, h: r.height };
+    });
+    assert.ok(Math.abs(m.cx - m.vw / 2) < 3, `centered horizontally ${JSON.stringify(m)}`);
+    assert.ok(Math.abs(m.cy - m.vh / 2) < 3, `centered vertically ${JSON.stringify(m)}`);
+    assert.ok(m.w < m.vw && m.h < m.vh, 'leaves a margin around it');
+    // Los botones de acción siguen alcanzables con scroll.
+    await page.locator('[data-act="fav"]').scrollIntoViewIfNeeded();
+    await page.click('[data-act="fav"]');
+    assert.equal(await page.getAttribute('[data-act="fav"]', 'aria-pressed'), 'true');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
+test('tiles below the first screen wait, then pop in when scrolled to', async () => {
+  const { page, ctx } = await open({ storage: { 'click.motion': 'full' } });
+  await page.waitForTimeout(400);
+  const last = page.locator('.tile').last();
+  assert.equal(await last.evaluate(t => t.classList.contains('is-waiting')), true, 'far tile waits');
+  await last.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(1100);
+  assert.equal(await last.evaluate(t => t.classList.contains('is-waiting')), false, 'revealed after scrolling');
+  assert.equal(await last.evaluate(t => getComputedStyle(t).opacity), '1');
+  // Al reducir animaciones nada se queda escondido.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.click('#motionBtn');
+  await page.waitForTimeout(100);
+  const hidden = await page.$$eval('.tile', ts => ts.filter(t => getComputedStyle(t).opacity !== '1').length);
+  assert.equal(hidden, 0);
+  await ctx.close();
+});
