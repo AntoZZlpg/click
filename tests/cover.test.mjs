@@ -15,8 +15,20 @@ test('coverHTML escapes text and carries game colors', () => {
   assert.ok(html.includes('aria-hidden="true"'));
 });
 
-test('every motif renders svg', () => {
-  for (const g of GAMES) assert.match(coverHTML(g, 'lg'), /<svg/);
+test('every game renders a real photo or a designed cover', () => {
+  for (const g of GAMES) assert.match(coverHTML(g, 'lg'), /<img|<svg/);
+});
+
+test('games with a real cover use the photo, others fall back to the designed cover', () => {
+  const botw = GAMES.find(g => g.id === 'botw');
+  const mc = GAMES.find(g => g.id === 'minecraft');
+  const a = coverHTML(botw, 'sm');
+  assert.match(a, /<img[^>]+src="assets\/covers\/botw\.webp"/);
+  assert.match(a, /loading="lazy"/);
+  assert.match(a, /cover--photo/);
+  const b = coverHTML(mc, 'sm');
+  assert.ok(!b.includes('<img'));
+  assert.match(b, /<svg/);
 });
 
 import { textOn } from '../js/cover.js';

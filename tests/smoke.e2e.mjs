@@ -199,3 +199,78 @@ test('viewport meta does not ask for edge-to-edge without safe-area padding', as
   assert.ok(!(await page.getAttribute('meta[name="viewport"]', 'content')).includes('viewport-fit'));
   await ctx.close();
 });
+
+test('real cover photos load', async () => {
+  const { page, ctx } = await open();
+  const img = page.locator('.tile >> nth=0').locator('img');
+  await img.scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => document.querySelector('.tile img')?.naturalWidth > 0, null, { timeout: 4000 });
+  await ctx.close();
+});
+
+test('motion button toggles and persists', async () => {
+  const { page, ctx } = await open();
+  const before = await page.evaluate(() => document.documentElement.dataset.motion);
+  assert.equal(before, 'full');
+  await page.click('#motionBtn');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.motion), 'reduced');
+  await page.reload();
+  await page.waitForSelector('#boot', { state: 'hidden' });
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.motion), 'reduced');
+  await ctx.close();
+});
+
+test('reduced-motion system: offers to turn animations on and replays the boot', async () => {
+  const { page, errors, ctx } = await open({ reducedMotion: 'reduce' });
+  await page.waitForSelector('#motionToast', { state: 'visible', timeout: 3000 });
+  await page.click('#motionToastOn');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.motion), 'full');
+  await page.waitForSelector('#boot', { state: 'visible', timeout: 2000 });
+  await page.waitForSelector('#boot', { state: 'hidden', timeout: 5000 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('page entrance animates tiles after the boot', async () => {
+  const c = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  await serve(c);
+  await c.addInitScript(() => localStorage.setItem('click.booted', 'true'));
+  const p = await c.newPage();
+  await p.goto(ORIGIN + '/');
+  await p.waitForSelector('#boot', { state: 'hidden' });
+  const n = await p.evaluate(() => document.getAnimations().filter(a => a.effect?.target?.closest?.('.tile, .bar, .rail')).length);
+  assert.ok(n > 5, `entrance animations: ${n}`);
+  await c.close();
+});
+
+test('tab ink slides to the selected tab', async () => {
+  const { page, ctx } = await open();
+  const x0 = await page.evaluate(() => getComputedStyle(document.querySelector('.tabs__ink')).transform);
+  await page.click('[data-tab="done"]');
+  await page.waitForTimeout(450);
+  const x1 = await page.evaluate(() => getComputedStyle(document.querySelector('.tabs__ink')).transform);
+  assert.notEqual(x0, x1);
+  await ctx.close();
+});
+
+test('segmented thumb sits under the checked option', async () => {
+  const { page, ctx } = await open();
+  const check = () => page.evaluate(() => {
+    const f = document.querySelector('#fPlatform');
+    const t = f.querySelector('.seg__thumb').getBoundingClientRect();
+    const s = f.querySelector('input:checked + span').getBoundingClientRect();
+    return Math.abs(t.left - s.left) + Math.abs(t.top - s.top) + Math.abs(t.width - s.width);
+  });
+  await page.waitForTimeout(500);
+  assert.ok(await check() < 2, 'thumb under "Todas"');
+  const colors = await page.evaluate(() => {
+    const f = document.querySelector('#fPlatform');
+    return [getComputedStyle(f.querySelector('.seg__thumb')).backgroundColor,
+            getComputedStyle(f.querySelector('input:checked + span')).color];
+  });
+  assert.notEqual(colors[0], colors[1], 'checked text readable on the thumb');
+  await page.click('#fPlatform label:nth-of-type(3)');
+  await page.waitForTimeout(500);
+  assert.ok(await check() < 2, 'thumb under "Switch 2"');
+  await ctx.close();
+});

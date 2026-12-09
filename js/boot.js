@@ -3,11 +3,11 @@
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-export function runBoot({ store, sound }) {
+export function runBoot({ store, sound, replay = false }) {
   const boot = $('boot');
   const body = document.body;
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const first = !store.get('booted', false);
+  const reduced = document.documentElement.dataset.motion === 'reduced';
+  const first = replay || !store.get('booted', false);
 
   const shell = document.querySelector('.shell');
   const reveal = () => {
@@ -20,8 +20,12 @@ export function runBoot({ store, sound }) {
 
   if (reduced) { reveal(); return Promise.resolve(); }
 
+  body.classList.remove('is-revealing');
   body.classList.add('is-booting');
   shell.inert = true;
+  boot.hidden = false;
+  $('device').classList.remove('is-on');
+  $('bootLogo').style.opacity = 0;
   const device = $('device');
   const prompt = $('bootPrompt');
   const anims = [];
@@ -69,7 +73,7 @@ export function runBoot({ store, sound }) {
       finish(false);
     }
 
-    if (first) {
+    if (first && !replay) {
       prompt.hidden = false;
       const go = e => {
         if (e.target.closest?.('#bootSkip')) return;

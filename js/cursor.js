@@ -7,7 +7,7 @@ const INTERACTIVE = 'a, button, select, input, label, [role="tab"], [data-hover]
 export function initCursor() {
   const fine = matchMedia('(hover: hover) and (pointer: fine)');
   if (!fine.matches) return;
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const isReduced = () => document.documentElement.dataset.motion === 'reduced';
   const hand = document.getElementById('hand');
   const root = document.documentElement;
   root.classList.add('has-hand');
@@ -34,6 +34,7 @@ export function initCursor() {
   window.addEventListener('pointerup', () => hand.classList.remove('is-down'));
 
   function frame() {
+    const reduced = isReduced();
     const k = reduced ? 1 : 0.42;
     const dx = tx - x;
     x += dx * k;

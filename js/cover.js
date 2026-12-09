@@ -1,4 +1,6 @@
-// Portadas generadas: color del juego + un motivo geométrico + tipografía.
+// Portadas: la carátula real cuando la hay; si no, una portada diseñada
+// con el color del juego, un motivo geométrico y tipografía.
+import { COVERS } from './covers.js';
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export function coverTitle(title) {
@@ -26,11 +28,20 @@ const MOTIFS = {
 };
 
 export function coverHTML(game, size = 'sm') {
+  const photo = COVERS[game.id];
+  if (photo) {
+    return `<div class="cover cover--${size} cover--photo" style="--c:${game.color}" aria-hidden="true">
+  <img class="cover__img" src="${photo.file}" alt="" loading="lazy" decoding="async" draggable="false">
+  <span class="cover__glare"></span>
+  ${game.platform === 'Switch 2' ? `<span class="cover__badge" style="--t:#fff;--c:#D62839">2</span>` : ''}
+</div>`;
+  }
   const { kicker, main } = coverTitle(game.title);
   const motif = (MOTIFS[game.motif] || MOTIFS.circle)(game.accent);
   return `<div class="cover cover--${size}" style="--c:${game.color};--a:${game.accent};--t:${textOn(game.color)}" aria-hidden="true">
   <svg class="cover__art" viewBox="0 0 100 100" preserveAspectRatio="xMaxYMin slice">${motif}</svg>
   ${game.platform === 'Switch 2' ? '<span class="cover__badge">2</span>' : ''}
   <span class="cover__text">${kicker ? `<span class="cover__kicker">${esc(kicker)}</span>` : ''}<span class="cover__main">${esc(main)}</span></span>
+  <span class="cover__glare"></span>
 </div>`;
 }

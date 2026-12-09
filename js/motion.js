@@ -1,0 +1,158 @@
+// Todo el movimiento de la interfaz. Sólo transform y opacity; nada si las animaciones están reducidas.
+export const motionOn = () => document.documentElement.dataset.motion !== 'reduced';
+
+export const EASE = {
+  out: 'cubic-bezier(0.23, 1, 0.32, 1)',
+  inOut: 'cubic-bezier(0.77, 0, 0.175, 1)',
+  spring: 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+  springSoft: 'cubic-bezier(0.22, 1.25, 0.4, 1)',
+};
+
+const anim = (el, kf, opts) => (el && motionOn() ? el.animate(kf, { fill: 'backwards', ...opts }) : null);
+
+// ---------- Entrada de la página (tras el arranque) ----------
+export function enterPage(sound) {
+  if (!motionOn()) return;
+  const $$ = s => [...document.querySelectorAll(s)];
+  const railL = document.querySelector('.joy--l');
+  const railR = document.querySelector('.joy--r');
+  const railsShown = railL && railL.offsetParent !== null;
+  if (railsShown) {
+    anim(railL, [{ transform: 'translateX(-130%) rotate(-6deg)' }, { transform: 'none' }], { duration: 620, easing: EASE.springSoft });
+    const r = anim(railR, [{ transform: 'translateX(130%) rotate(6deg)' }, { transform: 'none' }], { duration: 620, easing: EASE.springSoft });
+    r?.finished.then(() => sound?.play('click')).catch(() => {});
+  }
+  anim(document.querySelector('.bar'), [{ transform: 'translateY(-28px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 520, delay: 80, easing: EASE.out });
+  anim(document.querySelector('.search'), [{ transform: 'scaleX(0.86)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 620, delay: 160, easing: EASE.springSoft });
+  $$('.filters > *').forEach((el, i) =>
+    anim(el, [{ transform: 'translateY(16px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 460, delay: 260 + i * 55, easing: EASE.out }));
+  anim(document.querySelector('.tabs-row'), [{ opacity: 0 }, { opacity: 1 }], { duration: 400, delay: 420, easing: 'ease' });
+  enterTiles(document.querySelectorAll('.tile'), { delay: 440, step: 38, max: 24 });
+}
+
+// ---------- Tarjetas en cascada ----------
+export function enterTiles(tiles, { delay = 0, step = 14, max = 18, fast = false } = {}) {
+  if (!motionOn()) return;
+  [...tiles].slice(0, max).forEach((t, i) => {
+    anim(t, fast
+      ? [{ transform: 'translateY(14px) scale(0.96)', opacity: 0 }, { transform: 'none', opacity: 1 }]
+      : [{ transform: 'translateY(38px) scale(0.9) rotate(-2deg)', opacity: 0 }, { transform: 'none', opacity: 1 }],
+    { duration: fast ? 300 : 640, delay: delay + i * step, easing: fast ? EASE.out : EASE.springSoft });
+  });
+}
+
+// ---------- Inclinación 3D de las tarjetas siguiendo el ratón ----------
+export function initTilt(grid) {
+  if (!matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+  let current = null;
+  const reset = frame => { if (!frame) return; frame.classList.remove('is-tilting'); frame.style.transform = ''; };
+  grid.addEventListener('pointermove', e => {
+    const tile = e.target.closest('.tile');
+    const frame = tile?.querySelector('.tile__frame');
+    if (frame !== current) { reset(current); current = frame; }
+    if (!frame || !motionOn()) return;
+    const r = frame.getBoundingClientRect();
+    const px = (e.clientX - r.left) / r.width;
+    const py = (e.clientY - r.top) / r.height;
+    frame.classList.add('is-tilting');
+    frame.style.transform = `perspective(700px) rotateX(${(0.5 - py) * 16}deg) rotateY(${(px - 0.5) * 16}deg) translateY(-6px) scale(1.04)`;
+    frame.style.setProperty('--mx', `${px * 100}%`);
+    frame.style.setProperty('--my', `${py * 100}%`);
+  });
+  grid.addEventListener('pointerleave', () => { reset(current); current = null; });
+}
+
+// ---------- Indicadores deslizantes ----------
+export function moveInk(tabs, active, { instant = false } = {}) {
+  const ink = tabs.querySelector('.tabs__ink');
+  if (!ink || !active) return;
+  if (instant) ink.style.transition = 'none';
+  ink.style.width = `${active.offsetWidth - 24}px`;
+  ink.style.transform = `translateX(${active.offsetLeft + 12}px)`;
+  if (instant) { void ink.offsetWidth; ink.style.transition = ''; }
+}
+
+export function moveThumb(fieldset, { instant = false } = {}) {
+  const thumb = fieldset.querySelector('.seg__thumb');
+  const span = fieldset.querySelector('input:checked + span');
+  if (!thumb || !span) return;
+  if (instant) thumb.style.transition = 'none';
+  // Medido contra el fieldset: offsetLeft sería relativo al <label>.
+  const f = fieldset.getBoundingClientRect();
+  const r = span.getBoundingClientRect();
+  thumb.style.width = `${r.width}px`;
+  thumb.style.height = `${r.height}px`;
+  thumb.style.transform = `translate(${r.left - f.left}px, ${r.top - f.top}px)`;
+  thumb.classList.add('is-ready');
+  if (instant) { void thumb.offsetWidth; thumb.style.transition = ''; }
+}
+
+// ---------- Números que cuentan ----------
+export function countUp(el, to, { from = 0, duration = 650, format = v => String(v) } = {}) {
+  if (!motionOn() || from === to) { el.textContent = format(to); return; }
+  const t0 = performance.now();
+  const step = now => {
+    const k = Math.min(1, (now - t0) / duration);
+    const e = 1 - (1 - k) ** 4;
+    el.textContent = format(Math.round(from + (to - from) * e));
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+// ---------- Ficha: entra por partes ----------
+export function enterSheet(body) {
+  if (!motionOn()) return;
+  const hero = body.querySelector('.d-hero');
+  const card = body.querySelector('.d-hero__card');
+  const bg = body.querySelector('.d-hero__bg');
+  anim(hero, [{ transform: 'scale(0.94)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 420, delay: 60, easing: EASE.out });
+  anim(bg, [{ transform: 'scale(1.35)' }, { transform: 'scale(1.15)' }], { duration: 900, delay: 60, easing: EASE.out });
+  anim(card, [{ transform: 'translateY(40px) rotate(-10deg) scale(0.85)', opacity: 0 }, { transform: 'rotate(-3deg)', opacity: 1 }], { duration: 700, delay: 140, easing: EASE.springSoft });
+  [...body.querySelectorAll('.d-title, .d-dev, .d-stats li, .d-blurb, .d-genres, .act, .d-similar li')].forEach((el, i) =>
+    anim(el, [{ transform: 'translateY(16px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 380, delay: 200 + Math.min(i, 14) * 34, easing: EASE.out }));
+}
+
+// ---------- Estallido de partículas ----------
+export function burst(host, { colors = ['#FF4554', '#00C3E3', '#FFD23F'], count = 12, x = null, y = null } = {}) {
+  if (!motionOn() || !host) return;
+  const r = host.getBoundingClientRect();
+  const layer = document.createElement('span');
+  layer.className = 'burst';
+  layer.style.left = `${x ?? r.width / 2}px`;
+  layer.style.top = `${y ?? r.height / 2}px`;
+  host.appendChild(layer);
+  const anims = Array.from({ length: count }, (_, i) => {
+    const p = document.createElement('i');
+    p.style.background = colors[i % colors.length];
+    layer.appendChild(p);
+    const a = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+    const d = 34 + Math.random() * 30;
+    return p.animate([
+      { transform: 'translate(-50%, -50%) scale(1)', opacity: 1 },
+      { transform: `translate(calc(-50% + ${Math.cos(a) * d}px), calc(-50% + ${Math.sin(a) * d}px)) scale(0.2)`, opacity: 0 },
+    ], { duration: 560 + Math.random() * 200, easing: EASE.out, fill: 'forwards' });
+  });
+  Promise.all(anims.map(a => a.finished)).then(() => layer.remove()).catch(() => layer.remove());
+}
+
+// ---------- Pequeños golpes ----------
+export const bump = (el, scale = 1.08) => anim(el, [{ transform: 'scale(1)' }, { transform: `scale(${scale})` }, { transform: 'scale(1)' }], { duration: 260, easing: EASE.out });
+export const pop = el => anim(el, [{ transform: 'scale(0.4)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 480, easing: EASE.spring });
+export const rise = el => anim(el, [{ transform: 'translateY(18px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: EASE.out });
+export const win = el => anim(el, [
+  { transform: 'scale(1)' }, { transform: 'scale(1.16) rotate(-3deg)', offset: 0.35 }, { transform: 'scale(0.97) rotate(1deg)', offset: 0.7 }, { transform: 'none' },
+], { duration: 620, easing: 'ease-out' });
+
+// ---------- Cambio de tema con un círculo que crece desde el botón ----------
+export function themeReveal(button, apply) {
+  if (!document.startViewTransition || !motionOn()) { apply(); return; }
+  const r = button.getBoundingClientRect();
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  const R = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  const t = document.startViewTransition(apply);
+  t.ready.then(() => document.documentElement.animate(
+    { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${R}px at ${x}px ${y}px)`] },
+    { duration: 560, easing: EASE.inOut, pseudoElement: '::view-transition-new(root)' },
+  )).catch(() => {});
+}
