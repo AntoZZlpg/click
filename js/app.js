@@ -1,0 +1,409 @@
+import { GAMES } from './data.js';
+import { filterGames, allGenres } from './search.js';
+import { coverHTML, esc } from './cover.js';
+
+const $ = id => document.getElementById(id);
+const byId = new Map(GAMES.map(g => [g.id, g]));
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const ICONS = {
+  fav: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.6 5.5 6 .7-4.4 4.1 1.2 5.9L12 16.5l-5.4 2.9 1.2-5.9L3.4 9.4l6-.7z" fill="currentColor"/></svg>',
+  own: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3.5" width="14" height="17" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M9 8h6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
+  done: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  compare: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="7.5" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2.2"/><rect x="13.5" y="5" width="7.5" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>',
+  close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
+};
+const MARK_COLORS = { fav: '#D62839', own: '#2D2D30', done: '#0090A8' };
+
+const ACTIONS = [
+  { key: 'fav', on: 'En favoritos', off: 'Añadir a favoritos' },
+  { key: 'own', on: 'Lo tengo', off: 'Marcar que lo tengo' },
+  { key: 'done', on: 'Terminado', off: 'Marcar terminado' },
+  { key: 'compare', on: 'En comparación', off: 'Comparar' },
+];
+
+export function startApp({ store, sound }) {
+  const state = { q: '', platform: '', genre: '', players: 0, sort: 'score', tab: 'all' };
+  let current = [];
+  let openId = null;
+  let rolling = false;
+
+  // ---------- Filtros ----------
+  const genreSel = $('fGenre');
+  genreSel.insertAdjacentHTML('beforeend', allGenres(GAMES).map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join(''));
+
+  $('q').addEventListener('input', e => { state.q = e.target.value; render(); });
+  document.querySelectorAll('input[name="platform"]').forEach(r => r.addEventListener('change', () => { state.platform = r.value; sound.play('tick'); render(); }));
+  document.querySelectorAll('input[name="players"]').forEach(r => r.addEventListener('change', () => { state.players = Number(r.value); sound.play('tick'); render(); }));
+  genreSel.addEventListener('change', () => { state.genre = genreSel.value; sound.play('tick'); render(); });
+  $('fSort').addEventListener('change', e => { state.sort = e.target.value; sound.play('tick'); render(); });
+
+  function clearFilters() {
+    Object.assign(state, { q: '', platform: '', genre: '', players: 0 });
+    $('q').value = '';
+    genreSel.value = '';
+    document.querySelector('input[name="platform"][value=""]').checked = true;
+    document.querySelector('input[name="players"][value="0"]').checked = true;
+    render();
+  }
+  $('clearBtn').addEventListener('click', () => {
+    if (state.tab !== 'all' && !hasFilters()) setTab('all');
+    clearFilters();
+    sound.play('pop');
+    $('q').focus();
+  });
+  const hasFilters = () => !!(state.q || state.platform || state.genre || state.players);
+
+  // ---------- Pestañas ----------
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  function setTab(tab) {
+    state.tab = tab;
+    tabs.forEach(t => {
+      const on = t.dataset.tab === tab;
+      t.setAttribute('aria-selected', on);
+      t.tabIndex = on ? 0 : -1;
+    });
+    render();
+  }
+  tabs.forEach((t, i) => {
+    t.addEventListener('click', () => { sound.play('tick'); setTab(t.dataset.tab); });
+    t.addEventListener('keydown', e => {
+      const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      if (!d) return;
+      e.preventDefault();
+      const next = tabs[(i + d + tabs.length) % tabs.length];
+      next.focus();
+      next.click();
+    });
+  });
+  setTab('all');
+
+  // ---------- Render ----------
+  function marks(id) {
+    return ['fav', 'own', 'done'].filter(k => store.has(k, id))
+      .map(k => `<span style="color:${MARK_COLORS[k]}">${ICONS[k]}</span>`).join('');
+  }
+
+  function tileHTML(g) {
+    const label = `${g.title}, ${g.platform}, ${g.year}`;
+    return `<li><button class="tile" type="button" data-id="${g.id}" aria-label="${esc(label)}">
+      <span class="tile__frame">${coverHTML(g, 'sm')}<span class="tile__marks">${marks(g.id)}</span></span>
+      <span class="tile__name" aria-hidden="true">${esc(g.title)}</span>
+      <span class="tile__meta" aria-hidden="true">${g.year}, ${esc(g.genres[0])}</span>
+    </button></li>`;
+  }
+
+  function render() {
+    const filtered = filterGames(GAMES, state);
+    current = state.tab === 'all' ? filtered : filtered.filter(g => store.has(state.tab, g.id));
+    $('grid').innerHTML = current.map(tileHTML).join('');
+
+    const counts = { all: GAMES.length, fav: store.list('fav').length, own: store.list('own').length, done: store.list('done').length };
+    document.querySelectorAll('[data-count]').forEach(el => { el.textContent = counts[el.dataset.count]; });
+
+    const n = current.length;
+    $('status').textContent = n === 1 ? '1 juego' : `${n} juegos`;
+    $('randomBtn').disabled = n === 0;
+
+    const empty = $('empty');
+    empty.hidden = n > 0;
+    if (!n) {
+      const collection = { fav: 'favoritos', own: 'juegos que tienes', done: 'juegos terminados' }[state.tab];
+      if (collection && !counts[state.tab]) {
+        $('emptyTitle').textContent = `Aún no hay ${collection}`;
+        $('emptyText').textContent = 'Abre la ficha de un juego y márcalo desde allí.';
+        $('clearBtn').textContent = 'Ver todos los juegos';
+      } else {
+        $('emptyTitle').textContent = state.q ? `Ningún juego coincide con «${state.q}»` : 'Ningún juego coincide';
+        $('emptyText').textContent = 'Prueba con otra palabra o quita algún filtro.';
+        $('clearBtn').textContent = 'Quitar filtros';
+      }
+    }
+  }
+
+  // ---------- Rejilla: abrir y moverse con flechas ----------
+  const grid = $('grid');
+  grid.addEventListener('click', e => {
+    const t = e.target.closest('.tile');
+    if (t) openDetail(t.dataset.id, t);
+  });
+  grid.addEventListener('keydown', e => {
+    const tile = e.target.closest('.tile');
+    if (!tile) return;
+    const tiles = [...grid.querySelectorAll('.tile')];
+    const i = tiles.indexOf(tile);
+    const top = tiles[0].getBoundingClientRect().top;
+    const cols = Math.max(1, tiles.filter(t => Math.abs(t.getBoundingClientRect().top - top) < 4).length);
+    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key];
+    if (step === undefined) return;
+    e.preventDefault();
+    const next = tiles[i + step];
+    if (next) { next.focus(); next.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' }); sound.play('tick'); }
+  });
+
+  // ---------- Ficha ----------
+  const sheet = $('sheet');
+  let opener = null;
+
+  function detailHTML(g) {
+    const similar = GAMES.filter(o => o.id !== g.id && o.genres.includes(g.genres[0]))
+      .sort((a, b) => b.score - a.score).slice(0, 4);
+    const pressed = k => (k === 'compare' ? store.compare().includes(g.id) : store.has(k, g.id));
+    return `<div class="sheet__top"><button class="icon-btn" type="button" data-close aria-label="Cerrar ficha">${ICONS.close}</button></div>
+      ${coverHTML(g, 'lg')}
+      <h2 class="d-title" id="sheetTitle">${esc(g.title)}</h2>
+      <p class="d-dev">${esc(g.dev)} para ${g.platform === 'Switch 2' ? 'Switch 2' : 'Switch (también funciona en Switch 2)'}</p>
+      <ul class="d-stats">
+        <li><b>${g.year}</b><span>Año</span></li>
+        <li><b>${g.players}</b><span>${g.players === 1 ? 'Jugador' : 'Jugadores'}</span></li>
+        <li><b>~${g.hours} h</b><span>Duración</span></li>
+        <li><b>${g.score}</b><span>Nota</span></li>
+      </ul>
+      <p class="d-blurb">${esc(g.blurb)}</p>
+      <div class="d-genres">${g.genres.map(x => `<button class="chip" type="button" data-genre="${esc(x)}" aria-label="Ver juegos de ${esc(x)}">${esc(x)}</button>`).join('')}</div>
+      <div class="d-actions">${ACTIONS.map(a => {
+        const on = pressed(a.key);
+        return `<button class="act" type="button" data-act="${a.key}" aria-pressed="${on}" data-on="${a.on}" data-off="${a.off}">${ICONS[a.key]}<span>${on ? a.on : a.off}</span></button>`;
+      }).join('')}</div>
+      ${similar.length ? `<section class="d-similar"><h3>Si te gusta, prueba</h3><ul>${similar.map(s => `<li><button type="button" data-open="${s.id}" aria-label="${esc(s.title)}">${coverHTML(s, 'sm')}<span class="n" aria-hidden="true">${esc(s.title)}</span></button></li>`).join('')}</ul></section>` : ''}`;
+  }
+
+  function openDetail(id, from) {
+    const g = byId.get(id);
+    if (!g) return;
+    openId = id;
+    $('sheetBody').innerHTML = detailHTML(g);
+    $('sheetBody').scrollTop = 0;
+    if (!sheet.open) {
+      opener = from || document.activeElement;
+      sheet.showModal();
+      requestAnimationFrame(() => requestAnimationFrame(() => sheet.classList.add('is-open')));
+      sound.play('open');
+    } else {
+      sound.play('tick');
+    }
+    sheet.querySelector('[data-close]').focus({ preventScroll: true });
+  }
+
+  function closeSheet() {
+    if (!sheet.open) return;
+    sheet.classList.remove('is-open');
+    sound.play('close');
+    const done = () => { sheet.close(); openId = null; render(); restoreFocus(); };
+    if (reduced()) done(); else setTimeout(done, 300);
+  }
+  function restoreFocus() {
+    const target = opener && document.contains(opener) ? opener : grid.querySelector(`[data-id="${CSS.escape(opener?.dataset?.id || '')}"]`);
+    (target || $('q')).focus({ preventScroll: false });
+  }
+  sheet.addEventListener('cancel', e => { e.preventDefault(); closeSheet(); });
+  sheet.addEventListener('click', e => {
+    if (e.target === sheet) return closeSheet(); // clic en el fondo
+    if (e.target.closest('[data-close]')) return closeSheet();
+    const open = e.target.closest('[data-open]');
+    if (open) return openDetail(open.dataset.open);
+    const chip = e.target.closest('[data-genre]');
+    if (chip) {
+      clearFilters();
+      state.genre = chip.dataset.genre;
+      genreSel.value = state.genre;
+      if (state.tab !== 'all') setTab('all');
+      render();
+      closeSheet();
+      return;
+    }
+    const act = e.target.closest('[data-act]');
+    if (act) toggleAction(act);
+  });
+
+  function toggleAction(btn) {
+    const k = btn.dataset.act;
+    let on;
+    if (k === 'compare') {
+      on = !store.compare().includes(openId);
+      if (on) store.addCompare(openId); else store.removeCompare(openId);
+      renderTray();
+    } else {
+      on = store.toggle(k, openId);
+    }
+    btn.setAttribute('aria-pressed', on);
+    btn.querySelector('span').textContent = on ? btn.dataset.on : btn.dataset.off;
+    btn.classList.remove('is-pop');
+    if (on) { void btn.offsetWidth; btn.classList.add('is-pop'); }
+    sound.play(on ? 'pop' : 'tick');
+    const counts = { fav: store.list('fav').length, own: store.list('own').length, done: store.list('done').length };
+    document.querySelectorAll('[data-count]').forEach(el => { if (el.dataset.count in counts) el.textContent = counts[el.dataset.count]; });
+  }
+
+  // ---------- Comparar ----------
+  const tray = $('tray');
+  function renderTray() {
+    const ids = store.compare().filter(id => byId.has(id));
+    tray.hidden = ids.length === 0;
+    document.body.classList.toggle('has-tray', ids.length > 0);
+    const slots = [0, 1].map(i => ids[i]
+      ? `<div class="tray__slot" title="${esc(byId.get(ids[i]).title)}">${coverHTML(byId.get(ids[i]), 'xs')}</div>`
+      : '<div class="tray__slot tray__slot--empty"></div>');
+    $('traySlots').innerHTML = slots.join('');
+    $('compareBtn').disabled = ids.length < 2;
+    $('compareBtn').textContent = ids.length < 2 ? 'Elige otro juego' : 'Comparar';
+  }
+  $('trayClear').addEventListener('click', () => {
+    store.clearCompare();
+    renderTray();
+    sound.play('close');
+    if (sheet.open && openId) openDetail(openId);
+    $('q').focus();
+  });
+
+  const dlg = $('compareDlg');
+  $('compareBtn').addEventListener('click', () => {
+    const [a, b] = store.compare().map(id => byId.get(id)).filter(Boolean);
+    if (!a || !b) return;
+    $('compareBody').innerHTML = compareHTML(a, b);
+    dlg.showModal();
+    requestAnimationFrame(() => requestAnimationFrame(() => dlg.classList.add('is-open')));
+    sound.play('open');
+  });
+  function closeCompare() {
+    dlg.classList.remove('is-open');
+    sound.play('close');
+    setTimeout(() => dlg.close(), reduced() ? 0 : 200);
+  }
+  dlg.addEventListener('cancel', e => { e.preventDefault(); closeCompare(); });
+  dlg.addEventListener('click', e => {
+    if (e.target === dlg || e.target.closest('[data-close]')) closeCompare();
+  });
+
+  function compareHTML(a, b) {
+    const row = (label, va, vb, better, fmt = v => v, note = '') => {
+      const wa = better && better(va, vb) > 0, wb = better && better(vb, va) > 0;
+      return `<tr><th scope="row">${label}</th><td class="${wa ? 'win' : ''}">${fmt(va)}${wa && note ? `<small>${note}</small>` : ''}</td><td class="${wb ? 'win' : ''}">${fmt(vb)}${wb && note ? `<small>${note}</small>` : ''}</td></tr>`;
+    };
+    const diff = (x, y) => x - y;
+    return `<table class="vs">
+      <thead><tr><th scope="col"><span class="sr-only">Dato</span></th>
+        <th scope="col">${coverHTML(a, 'sm')}${esc(a.title)}</th>
+        <th scope="col">${coverHTML(b, 'sm')}${esc(b.title)}</th></tr></thead>
+      <tbody>
+        ${row('Nota', a.score, b.score, diff, v => v, 'Mejor valorado')}
+        ${row('Jugadores', a.players, b.players, diff, v => `hasta ${v}`, 'Más jugadores')}
+        ${row('Duración', a.hours, b.hours, null, v => `~${v} h`)}
+        ${row('Año', a.year, b.year, diff, v => v, 'Más reciente')}
+        <tr><th scope="row">Consola</th><td class="txt">${a.platform}</td><td class="txt">${b.platform}</td></tr>
+        <tr><th scope="row">Géneros</th><td class="txt">${esc(a.genres.join(', '))}</td><td class="txt">${esc(b.genres.join(', '))}</td></tr>
+        <tr><th scope="row">Estudio</th><td class="txt">${esc(a.dev)}</td><td class="txt">${esc(b.dev)}</td></tr>
+      </tbody></table>`;
+  }
+
+  // ---------- ¿A qué juego? ----------
+  async function rollRandom() {
+    if (rolling || !current.length) return;
+    rolling = true;
+    const tiles = [...grid.querySelectorAll('.tile')];
+    const pick = Math.floor(Math.random() * tiles.length);
+    if (!reduced() && tiles.length > 1) {
+      const visible = tiles.filter(t => { const r = t.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; });
+      const pool = visible.length > 1 ? visible : tiles;
+      let delay = 45, prev = null;
+      for (let step = 0; step < 14; step++) {
+        let t;
+        do { t = pool[Math.floor(Math.random() * pool.length)]; } while (t === prev && pool.length > 1);
+        prev?.classList.remove('is-picked');
+        t.classList.add('is-picked');
+        prev = t;
+        sound.play('tick');
+        await new Promise(r => setTimeout(r, delay));
+        delay *= 1.2;
+      }
+      prev?.classList.remove('is-picked');
+      const final = tiles[pick];
+      final.classList.add('is-picked');
+      final.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      sound.play('pop');
+      await new Promise(r => setTimeout(r, 520));
+      final.classList.remove('is-picked');
+    }
+    rolling = false;
+    openDetail(tiles[pick].dataset.id, tiles[pick]);
+  }
+  $('randomBtn').addEventListener('click', rollRandom);
+
+  // ---------- Barra superior ----------
+  const soundBtn = $('soundBtn');
+  function syncSound() {
+    soundBtn.setAttribute('aria-pressed', sound.muted);
+    soundBtn.setAttribute('aria-label', sound.muted ? 'Activar sonidos' : 'Silenciar sonidos');
+  }
+  sound.setMuted(store.get('muted', false));
+  syncSound();
+  function toggleSound() { store.set('muted', sound.toggle()); syncSound(); sound.play('tick'); }
+  soundBtn.addEventListener('click', toggleSound);
+
+  const themeBtn = $('themeBtn');
+  function syncTheme() {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    themeBtn.setAttribute('aria-label', dark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro');
+  }
+  function toggleTheme() {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    store.set('theme', next);
+    syncTheme();
+    sound.play('tick');
+  }
+  syncTheme();
+  themeBtn.addEventListener('click', toggleTheme);
+
+  function goHome() {
+    if (sheet.open) closeSheet();
+    clearFilters();
+    setTab('all');
+    window.scrollTo({ top: 0, behavior: reduced() ? 'auto' : 'smooth' });
+  }
+  $('homeLink').addEventListener('click', e => { e.preventDefault(); goHome(); sound.play('tick'); });
+
+  const clock = $('clock');
+  const tick = () => {
+    const d = new Date();
+    clock.textContent = d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+    clock.dateTime = d.toISOString();
+  };
+  tick();
+  setInterval(tick, 15000);
+
+  // ---------- Mandos laterales (atajos de ratón) ----------
+  document.querySelectorAll('.rail').forEach(rail => rail.addEventListener('click', e => {
+    const b = e.target.closest('.rbtn');
+    if (!b) return;
+    const what = b.dataset.rail;
+    if (what === 'sound') toggleSound();
+    else if (what === 'theme') toggleTheme();
+    else if (what === 'random') rollRandom();
+    else if (what === 'home') { goHome(); sound.play('tick'); }
+    else sound.play('tick');
+  }));
+
+  // ---------- Atajos de teclado ----------
+  window.addEventListener('keydown', e => {
+    if (document.body.classList.contains('is-booting') || e.metaKey || e.ctrlKey || e.altKey) return;
+    const typing = e.target.matches('input, select, textarea');
+    if (e.key === '/' && !typing && !sheet.open && !dlg.open) {
+      e.preventDefault();
+      $('q').focus();
+      $('q').select();
+    } else if ((e.key === 'r' || e.key === 'R') && !typing && !sheet.open && !dlg.open) {
+      rollRandom();
+    } else if (e.key === 'Escape' && e.target === $('q') && $('q').value) {
+      $('q').value = '';
+      state.q = '';
+      render();
+    } else if (e.key === 'ArrowDown' && e.target === $('q')) {
+      const first = grid.querySelector('.tile');
+      if (first) { e.preventDefault(); first.focus(); }
+    }
+  });
+
+  render();
+  renderTray();
+}
