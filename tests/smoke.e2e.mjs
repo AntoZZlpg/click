@@ -1,0 +1,137 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { serve, ORIGIN } from './serve.mjs';
+const { chromium, devices } = createRequire(import.meta.url)('playwright');
+
+let browser;
+before(async () => { browser = await chromium.launch(); });
+after(async () => { await browser?.close(); });
+
+async function open({ booted = true, storage = {}, ...ctxOpts } = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, ...ctxOpts });
+  await serve(ctx);
+  await ctx.addInitScript(([b, s]) => {
+    if (sessionStorage.getItem('seeded')) return;
+    sessionStorage.setItem('seeded', '1');
+    if (b) localStorage.setItem('click.booted', 'true');
+    for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v);
+  }, [booted, storage]);
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto(ORIGIN + '/');
+  await page.waitForSelector('#boot', { state: 'hidden', timeout: 5000 });
+  return { page, errors, ctx };
+}
+
+test('first visit: boot waits for a gesture and can be skipped', async () => {
+  const c = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  await serve(c);
+  const p = await c.newPage();
+  const errs = [];
+  p.on('pageerror', e => errs.push(e.message));
+  await p.goto(ORIGIN + '/');
+  await p.waitForTimeout(400);
+  assert.equal(await p.isVisible('#bootPrompt'), true);
+  await p.click('#bootSkip');
+  await p.waitForSelector('#boot', { state: 'hidden', timeout: 2000 });
+  assert.equal(await p.evaluate(() => localStorage.getItem('click.booted')), 'true');
+  assert.deepEqual(errs, []);
+  await c.close();
+});
+
+test('search, empty state and clearing filters', async () => {
+  const { page, errors, ctx } = await open();
+  await page.keyboard.press('/');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'q');
+  await page.keyboard.type('zelda');
+  const n = await page.locator('.tile').count();
+  assert.ok(n >= 4, `zelda results: ${n}`);
+  await page.fill('#q', 'pokemon');
+  assert.ok(await page.locator('.tile').count() >= 3);
+  await page.check('input[name="platform"][value="Switch 2"]', { force: true });
+  await page.fill('#q', 'zelda');
+  await page.check('input[name="players"][value="8"]', { force: true });
+  assert.equal(await page.locator('.tile').count(), 0);
+  assert.equal(await page.isVisible('#empty'), true);
+  await page.click('#clearBtn');
+  assert.equal(await page.locator('.tile').count(), 70);
+  assert.equal(await page.isVisible('#empty'), false);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('detail: favorite persists after reload, Esc closes', async () => {
+  const { page, errors, ctx } = await open();
+  await page.click('.tile >> nth=0');
+  await page.waitForSelector('#sheet[open]');
+  await page.click('[data-act="fav"]');
+  assert.equal(await page.getAttribute('[data-act="fav"]', 'aria-pressed'), 'true');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#sheet:not([open])', { state: 'attached' });
+  await page.reload();
+  await page.waitForSelector('#boot', { state: 'hidden' });
+  assert.equal(await page.textContent('[data-count="fav"]'), '1');
+  await page.click('[data-tab="fav"]');
+  assert.equal(await page.locator('.tile').count(), 1);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('compare two games opens the head-to-head table', async () => {
+  const { page, errors, ctx } = await open();
+  for (const i of [0, 1, 2]) {
+    await page.click(`.tile >> nth=${i}`);
+    await page.waitForSelector('#sheet[open]');
+    await page.click('[data-act="compare"]');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#sheet:not([open])', { state: 'attached' });
+  }
+  assert.equal(await page.locator('.tray__slot:not(.tray__slot--empty)').count(), 2);
+  await page.click('#compareBtn');
+  await page.waitForSelector('#compareDlg[open]');
+  assert.equal(await page.locator('.vs thead th').count(), 3);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#compareDlg:not([open])', { state: 'attached' });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('random pick opens a detail sheet', async () => {
+  const { page, errors, ctx } = await open({ reducedMotion: 'reduce' });
+  await page.click('#randomBtn');
+  await page.waitForSelector('#sheet[open]', { timeout: 4000 });
+  assert.ok((await page.textContent('#sheetTitle')).length > 0);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('arrow keys move between tiles', async () => {
+  const { page, ctx } = await open();
+  await page.focus('#q');
+  await page.keyboard.press('ArrowDown');
+  const first = await page.evaluate(() => document.activeElement.dataset.id);
+  await page.keyboard.press('ArrowRight');
+  const second = await page.evaluate(() => document.activeElement.dataset.id);
+  assert.ok(first && second && first !== second);
+  await ctx.close();
+});
+
+test('corrupt storage still loads the app', async () => {
+  const { page, errors, ctx } = await open({ storage: { 'click.fav': '{oops', 'click.compare': '"x"', 'click.theme': 'nope' } });
+  assert.equal(await page.locator('.tile').count(), 70);
+  assert.equal(await page.isVisible('#tray'), false);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('touch devices keep the native cursor and fit the screen', async () => {
+  const { page, errors, ctx } = await open({ ...devices['iPhone 13'] });
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains('has-hand')), false);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  assert.ok(overflow <= 0, `horizontal overflow ${overflow}px`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

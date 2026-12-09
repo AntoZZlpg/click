@@ -1,1 +1,7 @@
-{"type":"module","scripts":{"test":"node --test tests/*.test.mjs"}}
+{
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "test:e2e": "node --test --test-concurrency=1 tests/smoke.e2e.mjs"
+  }
+}
