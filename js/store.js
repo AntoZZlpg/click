@@ -1,0 +1,47 @@
+const PREFIX = 'click.';
+
+export function createStore(storage = globalThis.localStorage) {
+  const mem = new Map();
+
+  function read(key, fallback) {
+    if (mem.has(key)) return mem.get(key);
+    let val = fallback;
+    try {
+      const raw = storage?.getItem(PREFIX + key);
+      if (raw != null) val = JSON.parse(raw);
+    } catch { /* bloqueado o corrupto: usamos el valor por defecto */ }
+    mem.set(key, val);
+    return val;
+  }
+
+  function write(key, val) {
+    mem.set(key, val);
+    try { storage?.setItem(PREFIX + key, JSON.stringify(val)); } catch { /* sin persistencia */ }
+  }
+
+  const arr = key => {
+    const v = read(key, []);
+    return Array.isArray(v) ? v.filter(x => typeof x === 'string') : [];
+  };
+
+  return {
+    has: (list, id) => arr(list).includes(id),
+    list: list => [...arr(list)],
+    toggle(list, id) {
+      const cur = arr(list);
+      const on = !cur.includes(id);
+      write(list, on ? [...cur, id] : cur.filter(x => x !== id));
+      return on;
+    },
+    compare: () => [...arr('compare')],
+    addCompare(id) {
+      const next = [...arr('compare').filter(x => x !== id), id].slice(-2);
+      write('compare', next);
+      return [...next];
+    },
+    removeCompare: id => write('compare', arr('compare').filter(x => x !== id)),
+    clearCompare: () => write('compare', []),
+    get: (key, fallback) => read(key, fallback),
+    set: (key, val) => write(key, val),
+  };
+}
