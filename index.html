@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CLICK! — Buscador de juegos</title>
-<meta name="claude:search" content="Web de fans para buscar juegos de Switch y Switch 2 con filtros por consola, género y jugadores. Guarda favoritos, marca los que tienes o has terminado y compara dos juegos cara a cara. Portadas reales de los 70 juegos y ficha en una ventana central a la que vuela la portada. Estética de menú de consola con mandos rojo y azul, arranque animado, entrada en cascada, casillas que saltan al hacer scroll, portadas que se inclinan en 3D, confeti de estrellas y cursor de mano de mando que vibra; botón para activar o reducir las animaciones.">
+<meta name="claude:search" content="Web de fans para buscar juegos de Switch y Switch 2. Abre con un menú de inicio al estilo de la consola: fila de juegos grandes con el nombre encima, botones redondos de atajos, perfil y batería. Catálogo con filtros por consola, género y jugadores. Guarda favoritos, marca los que tienes o has terminado y compara dos juegos cara a cara. Portadas reales de los 70 juegos y ficha en una ventana central a la que vuela la portada. Estética de menú de consola con mandos rojo y azul, arranque animado, entrada en cascada, casillas que saltan al hacer scroll, portadas que se inclinan en 3D, confeti de estrellas y cursor de mano de mando que vibra; botón para activar o reducir las animaciones.">
 <meta name="description" content="Web de fans para buscar juegos de Switch y Switch 2, guardar favoritos y comparar.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -68,12 +68,19 @@
 
   <div class="app" id="app">
     <header class="bar">
+      <div class="bar__left">
+      <button class="avatar" id="userBtn" type="button" aria-label="Perfil: Invitado" aria-describedby="userTip">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="24" fill="var(--red)"/><circle cx="24" cy="19" r="8" fill="#fff"/><path d="M10 40c2.5-7.5 8-11 14-11s11.5 3.5 14 11" fill="#fff"/></svg>
+      </button>
+      <span class="avatar__tip" id="userTip" role="status" hidden>Invitado. Pronto podrás crear tu cuenta y llevar tus juegos a cualquier dispositivo.</span>
       <a class="logo" href="#" id="homeLink" aria-label="CLICK!, volver al inicio">
         <span class="mark" aria-hidden="true"><i></i><i></i></span>
         <span class="logo__word">CLICK!</span>
       </a>
+      </div>
       <div class="bar__right">
         <time class="clock" id="clock" aria-label="Hora"></time>
+        <span class="battery" id="battery" hidden><span class="battery__pct" id="batteryPct"></span><span class="battery__body" aria-hidden="true"><i id="batteryLevel"></i></span></span>
         <button class="icon-btn" id="soundBtn" type="button" aria-pressed="false" aria-label="Silenciar sonidos">
           <svg class="i-on" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           <svg class="i-off" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M16 9.5l5 5M21 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
@@ -86,6 +93,21 @@
         </button>
       </div>
     </header>
+
+    <section class="home" id="home" aria-label="Menú de inicio">
+      <div class="home__stage">
+        <p class="home__title" id="homeTitle" aria-hidden="true"></p>
+        <ul class="home__row" id="homeRow" aria-label="Juegos"></ul>
+      </div>
+      <ul class="home__apps" id="homeApps" aria-label="Accesos directos">
+        <li><button class="app-btn" type="button" data-app="search" aria-label="Buscar" style="--c:#FF4554"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.6"/><path d="M15.5 15.5 20 20" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg><span class="app-btn__label" aria-hidden="true">Buscar</span></button></li>
+        <li><button class="app-btn" type="button" data-app="fav" aria-label="Favoritos" style="--c:#F5A623"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.6 5.5 6 .7-4.4 4.1 1.2 5.9L12 16.5l-5.4 2.9 1.2-5.9L3.4 9.4l6-.7z" fill="currentColor"/></svg><span class="app-btn__label" aria-hidden="true">Favoritos</span></button></li>
+        <li><button class="app-btn" type="button" data-app="own" aria-label="Lo tengo" style="--c:#00A6C8"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3.5" width="14" height="17" rx="3" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M9 8h6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><span class="app-btn__label" aria-hidden="true">Lo tengo</span></button></li>
+        <li><button class="app-btn" type="button" data-app="done" aria-label="Terminados" style="--c:#2DB55D"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="app-btn__label" aria-hidden="true">Terminados</span></button></li>
+        <li><button class="app-btn" type="button" data-app="compare" aria-label="Comparar" style="--c:#7A5CFA"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="7.5" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2.4"/><rect x="13.5" y="5" width="7.5" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2.4"/></svg><span class="app-btn__label" aria-hidden="true">Comparar</span></button></li>
+        <li><button class="app-btn" type="button" data-app="random" aria-label="¿A qué juego?" style="--c:#E8432E"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="9" cy="9" r="1.6" fill="currentColor"/><circle cx="15" cy="15" r="1.6" fill="currentColor"/><circle cx="15" cy="9" r="1.6" fill="currentColor"/><circle cx="9" cy="15" r="1.6" fill="currentColor"/></svg><span class="app-btn__label" aria-hidden="true">¿A qué juego?</span></button></li>
+      </ul>
+    </section>
 
     <main class="main">
       <section class="finder" aria-label="Buscador">
@@ -150,14 +172,8 @@
     </main>
 
     <footer class="hints">
-      <p class="hints__legal">CLICK! es una web de fans. Sin relación con Nintendo. Los nombres de los juegos pertenecen a sus dueños. Notas y duraciones aproximadas.</p>
-      <ul class="hints__keys" aria-label="Atajos de teclado">
-        <li><kbd>Flechas</kbd>Moverse</li>
-        <li><kbd>Intro</kbd>Abrir</li>
-        <li><kbd>Esc</kbd>Cerrar</li>
-        <li><kbd>/</kbd>Buscar</li>
-        <li><kbd>R</kbd>Al azar</li>
-      </ul>
+      <p class="hints__legal"><span class="mark" aria-hidden="true"><i></i><i></i></span> CLICK! es una web de fans. Sin relación con Nintendo. Los nombres de los juegos pertenecen a sus dueños. Notas y duraciones aproximadas.</p>
+      <ul class="hints__keys" id="hintKeys" aria-label="Botones"></ul>
     </footer>
   </div>
 

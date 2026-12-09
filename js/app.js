@@ -3,7 +3,8 @@ import { filterGames, allGenres } from './search.js';
 import { coverHTML, esc } from './cover.js';
 import { COVERS } from './covers.js';
 import { runBoot } from './boot.js';
-import { motionOn, enterPage, enterTiles, initTilt, moveInk, moveThumb, countUp, enterSheet, openWindow, closeWindow, burst, bump, pop, rise, win, themeReveal } from './motion.js';
+import { initHome, pushRecent } from './home.js';
+import { motionOn, enterPage, enterTiles, initTilt, moveInk, moveThumb, countUp, enterSheet, openWindow, closeWindow, switchView, burst, bump, pop, rise, win, themeReveal } from './motion.js';
 
 const $ = id => document.getElementById(id);
 const byId = new Map(GAMES.map(g => [g.id, g]));
@@ -202,7 +203,8 @@ export function startApp({ store, sound }) {
     openId = id;
     const body = $('sheetBody');
     const wasOpen = sheet.open;
-    const fromCover = !wasOpen && from?.closest?.('.tile')?.querySelector('.cover');
+    const fromCover = !wasOpen && from?.closest?.('.tile, .htile')?.querySelector('.cover');
+    store.set('recent', pushRecent(store.get('recent', []), id));
     body.innerHTML = detailHTML(g);
     body.scrollTop = 0;
     body.querySelector('.d-info').scrollTop = 0;
@@ -229,7 +231,10 @@ export function startApp({ store, sound }) {
     closing = true;
     sheet.classList.remove('is-open');
     sound.play('close');
-    const done = () => { closing = false; sheet.close(); openId = null; render({ animate: false }); restoreFocus(); };
+    const done = () => {
+      closing = false; sheet.close(); openId = null; render({ animate: false });
+      if (view === 'home') { home.render(); home.focus(); } else restoreFocus();
+    };
     closeWindow(sheet, done);
   }
   function restoreFocus() {
@@ -447,13 +452,117 @@ export function startApp({ store, sound }) {
   });
   $('motionToastNo').addEventListener('click', () => { toast.hidden = true; setMotion('reduced'); });
 
+  // ---------- Vistas: inicio (menú de consola) y catálogo ----------
+  let view = location.hash === '#juegos' ? 'catalog' : 'home';
+  document.body.dataset.view = view;
+  const HINTS = {
+    home: [['A', 'Abrir', 'open'], ['R', 'Al azar', 'random'], ['/', 'Buscar', 'search']],
+    catalog: [['B', 'Inicio', 'back'], ['A', 'Abrir', 'open'], ['/', 'Buscar', 'search'], ['R', 'Al azar', 'random']],
+  };
+  function renderHints() {
+    $('hintKeys').innerHTML = HINTS[view].map(([k, label, act]) =>
+      `<li><button class="hint" type="button" data-hint="${act}" tabindex="-1"><kbd>${k}</kbd>${label}</button></li>`).join('');
+  }
+  $('hintKeys').addEventListener('click', e => {
+    const h = e.target.closest('[data-hint]')?.dataset.hint;
+    if (h === 'back') showView('home');
+    else if (h === 'random') runApp('random');
+    else if (h === 'search') runApp('search');
+    else if (h === 'open') (view === 'home' ? home.focus() : grid.querySelector('.tile')?.focus());
+  });
+
+  async function showView(next, { push = true } = {}) {
+    if (next === view) return;
+    const prev = view;
+    view = next;
+    if (push) {
+      try { history.pushState({ view: next }, '', next === 'catalog' ? '#juegos' : location.pathname + location.search); } catch { /* sin historial */ }
+    }
+    sound.play(next === 'catalog' ? 'open' : 'close');
+    await switchView(prev, next, () => {
+      document.body.dataset.view = next;
+      renderHints();
+      window.scrollTo(0, 0);
+    });
+    if (next === 'catalog') {
+      syncThumbs(true);
+      moveInk(tabsEl, tabs.find(t => t.dataset.tab === state.tab), { instant: true });
+      enterTiles(grid.querySelectorAll('.tile'), { fast: true, max: 24 });
+    } else {
+      home.render();
+      home.focus();
+    }
+  }
+  window.addEventListener('popstate', () => showView(location.hash === '#juegos' ? 'catalog' : 'home', { push: false }));
+
+  async function runApp(app, btn) {
+    if (app === 'search') {
+      await showView('catalog');
+      $('q').focus(); $('q').select();
+    } else if (app === 'fav' || app === 'own' || app === 'done' || app === 'all') {
+      if (state.tab !== app) setTab(app, { instant: true });
+      await showView('catalog');
+      tabs.find(t => t.dataset.tab === app)?.focus({ preventScroll: true });
+    } else if (app === 'compare') {
+      if (store.compare().length >= 2) $('compareBtn').click();
+      else if (btn) {
+        const label = btn.querySelector('.app-btn__label');
+        label.textContent = 'Elige 2 juegos desde su ficha';
+        btn.classList.add('is-hinting');
+        bump(btn, 1.1);
+        sound.play('tick');
+        setTimeout(() => { label.textContent = 'Comparar'; btn.classList.remove('is-hinting'); }, 2200);
+      }
+    } else if (app === 'random') {
+      if (view !== 'catalog') { await showView('catalog'); await new Promise(r => setTimeout(r, reduced() ? 0 : 260)); }
+      rollRandom();
+    }
+  }
+
+  const home = initHome({
+    store, sound,
+    actions: {
+      open: (id, el) => openDetail(id, el),
+      catalog: tab => runApp(tab),
+      app: (app, btn) => runApp(app, btn),
+    },
+  });
+  home.render();
+  renderHints();
+
   function goHome() {
     if (sheet.open) closeSheet();
-    clearFilters();
-    setTab('all');
-    window.scrollTo({ top: 0, behavior: reduced() ? 'auto' : 'smooth' });
+    showView('home');
   }
   $('homeLink').addEventListener('click', e => { e.preventDefault(); goHome(); sound.play('tick'); });
+
+  // ---------- Perfil (aquí irán las cuentas) ----------
+  const userBtn = $('userBtn');
+  const userTip = $('userTip');
+  let tipTimer = 0;
+  userBtn.addEventListener('click', () => {
+    userTip.hidden = false;
+    sound.play('pop');
+    if (motionOn()) userTip.animate([{ opacity: 0, transform: 'translateY(-6px) scale(0.96)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
+    clearTimeout(tipTimer);
+    tipTimer = setTimeout(() => { userTip.hidden = true; }, 3600);
+  });
+
+  // ---------- Batería (sólo si el navegador la da) ----------
+  navigator.getBattery?.().then(b => {
+    const paint = () => {
+      const pct = Math.round(b.level * 100);
+      $('battery').hidden = false;
+      $('batteryPct').textContent = `${pct}%`;
+      $('batteryLevel').style.transform = `scaleX(${b.level})`;
+      $('battery').classList.toggle('is-low', pct <= 20 && !b.charging);
+      $('battery').classList.toggle('is-charging', b.charging);
+      $('battery').setAttribute('aria-label', `Batería ${pct}%${b.charging ? ', cargando' : ''}`);
+    };
+    paint();
+    b.addEventListener('levelchange', paint);
+    b.addEventListener('chargingchange', paint);
+  }).catch(() => {});
 
   const clock = $('clock');
   const tick = () => {
@@ -472,7 +581,7 @@ export function startApp({ store, sound }) {
     const what = b.dataset.rail;
     if (what === 'sound') toggleSound();
     else if (what === 'theme') toggleTheme(b);
-    else if (what === 'random') { bump(b, 1.2); rollRandom(); }
+    else if (what === 'random') { bump(b, 1.2); runApp('random'); }
     else if (what === 'home') { goHome(); sound.play('tick'); }
     else sound.play('tick');
   }));
@@ -481,17 +590,25 @@ export function startApp({ store, sound }) {
   window.addEventListener('keydown', e => {
     if (document.body.classList.contains('is-booting') || e.metaKey || e.ctrlKey || e.altKey) return;
     const typing = e.target.matches('input, select, textarea');
-    if (e.key === '/' && !typing && !sheet.open && !dlg.open) {
+    if (e.key === '/' && !typing && !sheet.open && !dlg.open && view === 'catalog') {
       e.preventDefault();
       $('q').focus();
       $('q').select();
     } else if ((e.key === 'r' || e.key === 'R') && !typing && !sheet.open && !dlg.open) {
       bump(document.querySelector('.rbtn--a'), 1.25);
-      rollRandom();
+      runApp('random');
     } else if (e.key === 'Escape' && e.target === $('q') && $('q').value) {
       $('q').value = '';
       state.q = '';
       render();
+    } else if ((e.key === 'Escape' || e.key === 'Backspace' || e.key === 'b' || e.key === 'B') && !typing && view === 'catalog' && !sheet.open && !dlg.open) {
+      e.preventDefault();
+      showView('home');
+    } else if ((e.key === 'a' || e.key === 'A') && !typing && !sheet.open && !dlg.open && document.activeElement?.matches('button')) {
+      document.activeElement.click();
+    } else if (e.key === '/' && !typing && view === 'home') {
+      e.preventDefault();
+      runApp('search');
     } else if (e.key === 'ArrowDown' && e.target === $('q')) {
       const first = grid.querySelector('.tile');
       if (first) { e.preventDefault(); first.focus(); }
@@ -506,6 +623,7 @@ export function startApp({ store, sound }) {
     afterBoot() {
       booted = true;
       enterPage(sound);
+      if (view === 'home') home.focus();
       maybeShowToast();
     },
   };

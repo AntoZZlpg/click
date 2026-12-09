@@ -8,7 +8,7 @@ let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
-async function open({ booted = true, storage = {}, ...ctxOpts } = {}) {
+async function open({ booted = true, storage = {}, view = 'catalog', ...ctxOpts } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, ...ctxOpts });
   await serve(ctx);
   await ctx.addInitScript(([b, s]) => {
@@ -21,7 +21,7 @@ async function open({ booted = true, storage = {}, ...ctxOpts } = {}) {
   const errors = [];
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', e => errors.push(e.message));
-  await page.goto(ORIGIN + '/');
+  await page.goto(ORIGIN + (view === 'catalog' ? '/#juegos' : '/'));
   await page.waitForSelector('#boot', { state: 'hidden', timeout: 5000 });
   return { page, errors, ctx };
 }
@@ -238,7 +238,7 @@ test('page entrance animates tiles after the boot', async () => {
   const p = await c.newPage();
   await p.goto(ORIGIN + '/');
   await p.waitForSelector('#boot', { state: 'hidden' });
-  const n = await p.evaluate(() => document.getAnimations().filter(a => a.effect?.target?.closest?.('.tile, .bar, .rail')).length);
+  const n = await p.evaluate(() => document.getAnimations().filter(a => a.effect?.target?.closest?.('.tile, .htile, .app-btn, .bar, .rail')).length);
   assert.ok(n > 5, `entrance animations: ${n}`);
   await c.close();
 });
@@ -312,5 +312,78 @@ test('tiles below the first screen wait, then pop in when scrolled to', async ()
   await page.waitForTimeout(100);
   const hidden = await page.$$eval('.tile', ts => ts.filter(t => getComputedStyle(t).opacity !== '1').length);
   assert.equal(hidden, 0);
+  await ctx.close();
+});
+
+// ---------- Menú de inicio estilo consola ----------
+const homeSel = () => document.querySelector('#homeRow .htile.is-sel')?.dataset.id;
+
+test('home menu is the default view: row of games, shortcut buttons, catalog hidden', async () => {
+  const { page, ctx, errors } = await open({ view: 'home' });
+  assert.equal(await page.isVisible('#home'), true);
+  assert.equal(await page.isVisible('#grid'), false);
+  const n = await page.locator('#homeRow .htile').count();
+  assert.equal(n, 13, '12 games + "Todos los juegos"');
+  assert.equal(await page.locator('#homeRow .htile').last().getAttribute('data-id'), 'all');
+  assert.equal(await page.locator('#homeApps .app-btn').count(), 6);
+  const first = await page.evaluate(homeSel);
+  assert.ok(first, 'first tile selected');
+  assert.ok((await page.textContent('#homeTitle')).trim().length > 0, 'title of the selected game shown');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('home: arrows move the selection, Enter on "Todos los juegos" opens the catalog, Esc goes back', async () => {
+  const { page, ctx } = await open({ view: 'home' });
+  const t0 = await page.textContent('#homeTitle');
+  await page.keyboard.press('ArrowRight');
+  assert.notEqual(await page.textContent('#homeTitle'), t0);
+  await page.keyboard.press('End');
+  assert.equal(await page.evaluate(homeSel), 'all');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('#grid', { state: 'visible' });
+  assert.equal(await page.isVisible('#home'), false);
+  assert.match(page.url(), /#juegos$/);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#home', { state: 'visible' });
+  // Abajo pasa a los botones redondos.
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.evaluate(() => document.activeElement.classList.contains('app-btn')), true);
+  await ctx.close();
+});
+
+test('home: an opened game jumps to the front of the row', async () => {
+  const { page, ctx } = await open({ view: 'home' });
+  const third = await page.locator('#homeRow .htile >> nth=3').getAttribute('data-id');
+  await page.click('#homeRow .htile >> nth=3');
+  await page.waitForSelector('#sheet[open]');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#sheet:not([open])', { state: 'attached' });
+  await page.waitForTimeout(150);
+  assert.equal(await page.locator('#homeRow .htile >> nth=0').getAttribute('data-id'), third);
+  assert.equal(await page.evaluate(homeSel), third);
+  await ctx.close();
+});
+
+test('home: the Favoritos shortcut opens the catalog on that tab', async () => {
+  const { page, ctx } = await open({ view: 'home' });
+  await page.click('#homeApps [data-app="fav"]');
+  await page.waitForSelector('#grid', { state: 'attached' });
+  await page.waitForSelector('.main', { state: 'visible' });
+  assert.equal(await page.getAttribute('[data-tab="fav"]', 'aria-selected'), 'true');
+  await ctx.close();
+});
+
+test('home: the game name sits over the selected tile and stays on screen', async () => {
+  const { page, ctx } = await open({ view: 'home', viewport: { width: 390, height: 800 } });
+  await page.waitForTimeout(1200); // fin de la entrada
+  const gap = () => page.evaluate(() => {
+    const t = document.querySelector('#homeRow .htile.is-sel').getBoundingClientRect();
+    const h = document.getElementById('homeTitle').getBoundingClientRect();
+    return { dx: Math.abs(h.left - t.left), right: h.right };
+  });
+  const a = await gap();
+  assert.ok(a.dx < 4, `title offset ${a.dx}px`);
+  assert.ok(a.right <= 390, `title overflows to ${a.right}`);
   await ctx.close();
 });

@@ -359,7 +359,7 @@ kbd { font-family: inherit; }
   background: var(--ink); color: var(--screen);
   font-size: 11px; font-weight: 800;
 }
-@media (pointer: coarse) { .hints__keys, .search__kbd { display: none; } }
+@media (pointer: coarse) { .search__kbd { display: none; } }
 
 /* ---------- Ficha (ventana central) ---------- */
 dialog { color: var(--ink); }
@@ -577,3 +577,152 @@ body::before {
 .tile.is-waiting { opacity: 0; }
 html[data-motion="reduced"] .tile.is-waiting { opacity: 1; }
 @media (max-width: 420px) { .d-actions { grid-template-columns: 1fr; } }
+
+/* ======================================================================
+   Menú de inicio al estilo consola
+   ====================================================================== */
+body[data-view="home"] .main, body[data-view="catalog"] .home { display: none; }
+body[data-view="home"] .logo { display: none; }
+body[data-view="home"]::before { display: none; } /* el inicio de la consola es liso */
+
+/* Barra superior: perfil, reloj y estado */
+.bar__left { position: relative; display: flex; align-items: center; gap: 14px; }
+.avatar {
+  width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%;
+  background: none; position: relative;
+  box-shadow: 0 0 0 3px var(--tile), 0 4px 12px -4px rgba(0, 0, 0, 0.35);
+  transition: transform 160ms var(--ease-spring);
+}
+.avatar svg { width: 100%; height: 100%; display: block; }
+.avatar:active { transform: scale(0.92); }
+@media (hover: hover) { .avatar:hover { transform: scale(1.06); } }
+.avatar::after {
+  content: ""; position: absolute; inset: -8px; border-radius: 50%;
+  box-shadow: 0 0 0 4px var(--blue); opacity: 0; transition: opacity 120ms ease;
+}
+.avatar:focus-visible { outline: none; }
+.avatar:focus-visible::after { opacity: 1; animation: ring 1.1s ease-in-out infinite; }
+.avatar__tip {
+  position: absolute; left: 0; top: calc(100% + 12px); z-index: 5;
+  width: max-content; max-width: 280px;
+  padding: 10px 14px; border-radius: 14px;
+  background: var(--ink); color: var(--screen);
+  font-size: var(--fs-sm); font-weight: 700; line-height: 1.35;
+  box-shadow: var(--shadow-float);
+}
+.battery { display: inline-flex; align-items: center; gap: 6px; margin-right: 8px; font-weight: 700; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.battery[hidden] { display: none; }
+.battery__body { position: relative; width: 28px; height: 14px; border: 2px solid currentColor; border-radius: 4px; padding: 1.5px; }
+.battery__body::after { content: ""; position: absolute; right: -5px; top: 3px; width: 3px; height: 4px; border-radius: 0 2px 2px 0; background: currentColor; }
+.battery__body i { display: block; height: 100%; border-radius: 1.5px; background: currentColor; transform-origin: left; transition: transform 400ms var(--ease-out); }
+.battery.is-charging .battery__body i { background: #2DB55D; }
+.battery.is-low .battery__body i { background: var(--red); }
+
+/* Escenario: nombre del juego encima y fila de casillas grandes */
+.home {
+  flex: 1; min-height: 0;
+  display: flex; flex-direction: column; justify-content: center;
+  padding: 8px 0 28px;
+}
+.home__stage { position: relative; padding-top: 40px; }
+.home__title {
+  position: absolute; top: 4px; left: 0; margin: 0;
+  max-width: calc(100% - 2 * clamp(16px, 4vw, 44px));
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--blue-deep); font-size: var(--fs-lg); font-weight: 800; letter-spacing: -0.01em;
+  transition: transform 260ms var(--ease-out);
+  will-change: transform;
+}
+[data-theme="dark"] .home__title { color: var(--blue); }
+.home__row {
+  list-style: none; margin: 0;
+  display: flex; gap: 14px;
+  padding: 14px clamp(16px, 4vw, 44px) 26px;
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.home__row::-webkit-scrollbar { display: none; }
+.home__row li { flex: none; }
+.htile {
+  position: relative; display: block;
+  width: clamp(150px, 17.5vw, 248px); aspect-ratio: 1;
+  padding: 0; border: 0; border-radius: 6px;
+  background: var(--tile);
+  box-shadow: var(--shadow-tile);
+}
+.htile:focus-visible { outline: none; }
+.htile__frame { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; display: grid; place-items: center; }
+.htile .cover { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; box-shadow: none; }
+.htile .cover__img { object-fit: cover; }
+.htile .cover__glare, .htile .cover__badge { display: none; }
+/* El marco de selección: azul que late, con un hueco del color del fondo */
+.htile::after, .app-btn::after {
+  content: ""; position: absolute; inset: -9px; border-radius: 12px;
+  box-shadow: inset 0 0 0 4px var(--blue), 0 0 0 0 transparent;
+  opacity: 0; transform: scale(0.96);
+  transition: opacity 120ms ease, transform 220ms var(--ease-spring);
+  pointer-events: none;
+}
+.htile.is-sel::after, .app-btn:focus-visible::after, .app-btn:focus::after {
+  opacity: 1; transform: none;
+  animation: selPulse 1.2s ease-in-out infinite;
+}
+@keyframes selPulse {
+  0%, 100% { box-shadow: inset 0 0 0 4px var(--blue), 0 0 0 0 rgba(0, 195, 227, 0); }
+  50% { box-shadow: inset 0 0 0 4px #7FE6F5, 0 0 14px 2px rgba(0, 195, 227, 0.35); }
+}
+.htile--all { background: var(--tile); color: var(--ink-2); }
+.htile--all svg { width: 34%; height: 34%; margin-top: -10%; }
+.htile__all { position: absolute; left: 0; right: 0; bottom: 14%; text-align: center; font-weight: 800; font-size: var(--fs-sm); color: var(--ink); }
+
+/* Botones redondos */
+.home__apps {
+  list-style: none; margin: 6px 0 0; padding: 0 clamp(16px, 4vw, 44px) 34px;
+  display: flex; justify-content: center; gap: clamp(14px, 2.4vw, 30px);
+}
+.app-btn {
+  position: relative; display: grid; place-items: center;
+  width: 66px; height: 66px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--tile); color: var(--c);
+  box-shadow: var(--shadow-tile);
+  transition: transform 160ms var(--ease-spring);
+}
+.app-btn svg { width: 30px; height: 30px; }
+.app-btn:focus-visible { outline: none; }
+.app-btn::after { inset: -8px; border-radius: 50%; }
+.app-btn__label {
+  position: absolute; top: calc(100% + 14px); left: 50%;
+  width: max-content; transform: translateX(-50%) translateY(-4px);
+  color: var(--blue-deep); font-weight: 800; font-size: var(--fs-sm);
+  opacity: 0; transition: opacity 140ms ease, transform 200ms var(--ease-out);
+  pointer-events: none;
+}
+[data-theme="dark"] .app-btn__label { color: var(--blue); }
+.app-btn:focus .app-btn__label, .app-btn.is-hinting .app-btn__label { opacity: 1; transform: translateX(-50%); }
+.app-btn:not(:focus) .app-btn__label { opacity: 0; }
+.app-btn.is-hinting .app-btn__label { opacity: 1; }
+
+/* Barra inferior con los botones, como en la consola */
+.hints__legal { display: flex; align-items: center; gap: 10px; }
+.hints__legal .mark i { width: 8px; height: 16px; }
+.hint {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 4px 6px; border: 0; border-radius: 999px; background: none;
+  color: var(--ink); font-weight: 700; font-size: var(--fs-sm);
+}
+@media (hover: hover) { .hint:hover { background: var(--press); } }
+.hint kbd {
+  width: 26px; height: 26px; border-radius: 50%;
+  display: inline-grid; place-items: center;
+  background: var(--ink); color: var(--screen);
+  font: 800 12px/1 var(--font);
+}
+
+@media (max-width: 720px) {
+  .htile { width: 42vw; }
+  .home__title { font-size: var(--fs-md); }
+  .app-btn { width: 50px; height: 50px; }
+  .app-btn svg { width: 22px; height: 22px; }
+  .home__apps { gap: 8px; padding-inline: 12px; }
+  .avatar { width: 40px; height: 40px; }
+}

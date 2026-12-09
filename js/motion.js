@@ -23,6 +23,8 @@ export function enterPage(sound) {
     r?.finished.then(() => sound?.play('click')).catch(() => {});
   }
   anim(document.querySelector('.bar'), [{ transform: 'translateY(-28px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 520, delay: 80, easing: EASE.out });
+  anim(document.querySelector('.hints'), [{ transform: 'translateY(24px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 520, delay: 300, easing: EASE.out });
+  if (document.body.dataset.view === 'home') { enterHome(); return; }
   anim(document.querySelector('.search'), [{ transform: 'scaleX(0.86)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 620, delay: 160, easing: EASE.springSoft });
   $$('.filters > *').forEach((el, i) =>
     anim(el, [{ transform: 'translateY(16px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 460, delay: 260 + i * 55, easing: EASE.out }));
@@ -31,6 +33,29 @@ export function enterPage(sound) {
 }
 
 // ---------- Tarjetas en cascada ----------
+// Inicio: las casillas llegan desde la derecha una tras otra y los botones redondos saltan.
+export function enterHome({ delay = 260 } = {}) {
+  if (!motionOn()) return;
+  [...document.querySelectorAll('#homeRow .htile')].slice(0, 8).forEach((t, i) =>
+    anim(t, [{ transform: 'translateX(120px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 620, delay: delay + i * 55, easing: EASE.springSoft }));
+  anim(document.getElementById('homeTitle'), [{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: delay + 300, easing: 'ease' });
+  document.querySelectorAll('#homeApps .app-btn').forEach((b, i) =>
+    anim(b, [{ transform: 'translateY(26px) scale(0.6)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 560, delay: delay + 280 + i * 50, easing: EASE.spring }));
+}
+
+// Cambio de vista: la que se va hace zoom y se desvanece, la nueva aparece (como al abrir algo en la consola).
+export async function switchView(prev, next, swap) {
+  const el = v => (v === 'home' ? document.getElementById('home') : document.querySelector('.main'));
+  if (!motionOn()) { swap(); return; }
+  const into = next === 'catalog';
+  const out = el(prev).animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `scale(${into ? 1.06 : 0.96})` }], { duration: 170, easing: EASE.out, fill: 'forwards' });
+  await out.finished.catch(() => {});
+  swap();
+  out.cancel();
+  el(next).animate([{ opacity: 0, transform: `scale(${into ? 0.96 : 1.04})` }, { opacity: 1, transform: 'none' }], { duration: 320, easing: EASE.out });
+  if (!into) enterHome({ delay: 0 });
+}
+
 let revealer = null;
 export function enterTiles(tiles, { delay = 0, step = 14, max = 18, fast = false } = {}) {
   if (!motionOn()) return;
