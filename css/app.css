@@ -446,6 +446,8 @@ dialog { color: var(--ink); }
 .sheet.is-open::backdrop, .compare.is-open::backdrop { opacity: 1; }
 .sheet__inner { height: 100%; }
 .sheet__close { position: absolute; top: 16px; right: 16px; z-index: 6; background: #fff; color: #2D2D30; box-shadow: 0 6px 16px -6px rgba(0, 0, 0, 0.45); }
+.sheet__link { position: absolute; top: 16px; right: 68px; z-index: 6; background: #fff; color: #2D2D30; box-shadow: 0 6px 16px -6px rgba(0, 0, 0, 0.45); }
+.sheet__link.is-done { background: #2DB55D; color: #fff; }
 .d-title { margin: 0 0 4px; font-size: var(--fs-xl); font-weight: 800; line-height: 1.15; letter-spacing: -0.01em; text-wrap: balance; }
 .d-dev { margin: 0; color: var(--ink-2); font-size: var(--fs-sm); }
 .d-stats { display: grid; grid-template-columns: repeat(4, 1fr); margin: 20px 0; padding: 0; list-style: none; border-radius: 16px; background: var(--screen); }

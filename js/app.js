@@ -19,6 +19,8 @@ const ICONS = {
   done: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   compare: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="7.5" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2.2"/><rect x="13.5" y="5" width="7.5" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>',
   close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
+  link: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
+  check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 const MARK_COLORS = { fav: '#D62839', own: '#2D2D30', done: '#0090A8' };
 
@@ -30,6 +32,10 @@ const ACTIONS = [
 ];
 
 const PAGE = 48;
+// Enlace propio de cada juego: #juego/7346-the-legend-of-zelda-breath-of-the-wild
+const slugify = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
+export const gameHash = g => `#juego/${g.id}-${slugify(g.title)}`;
+const gameFromHash = h => h.match(/^#juego\/(\d+)/)?.[1] ?? null;
 const num = n => n.toLocaleString('es-ES');
 const platformText = g => (g.platforms?.length > 1 ? 'Switch y Switch 2' : g.platform === 'Switch 2' ? 'Switch 2' : 'Switch (también funciona en Switch 2)');
 
@@ -244,7 +250,8 @@ export function startApp({ store, sound, catalog: given }) {
 
   function detailHTML(g) {
     const pressed = k => (k === 'compare' ? store.compare().includes(g.id) : store.has(k, g.id));
-    return `<button class="icon-btn sheet__close" type="button" data-close aria-label="Cerrar ficha">${ICONS.close}</button>
+    return `<button class="icon-btn sheet__link" type="button" data-link aria-label="Copiar enlace del juego" title="Copiar enlace">${ICONS.link}</button>
+      <button class="icon-btn sheet__close" type="button" data-close aria-label="Cerrar ficha">${ICONS.close}</button>
       <div class="ocase" style="--c:${g.color}">
       <span class="ocase__shadow" aria-hidden="true"></span><span class="ocase__shell ocase__shell--l" aria-hidden="true"></span><span class="ocase__shell ocase__shell--r" aria-hidden="true"></span>
       <div class="ocase__tray" aria-hidden="true">
@@ -311,6 +318,9 @@ export function startApp({ store, sound, catalog: given }) {
     const wasOpen = sheet.open;
     const fromCover = !wasOpen && from?.closest?.('.tile, .htile')?.querySelector('.gcase, .cover');
     store.set('recent', pushRecent(store.get('recent', []), id));
+    // La dirección pasa a ser la del juego (sin añadir pasos al historial) para poder compartirla
+    try { history.replaceState(history.state, '', gameHash(g)); } catch { /* sin historial */ }
+    document.title = `${g.title} · CLICK!`;
     body.innerHTML = detailHTML(g);
     body.scrollTop = 0;
     body.querySelector('.ocase__paper').scrollTop = 0;
@@ -344,6 +354,7 @@ export function startApp({ store, sound, catalog: given }) {
     sound.play('close');
     const done = () => {
       closing = false; sheet.close(); openId = null; refreshMarks();
+      leaveGameUrl();
       if (view === 'home') { home.render(); home.focus(); } else restoreFocus();
     };
     closeWindow(sheet, done);
@@ -353,9 +364,35 @@ export function startApp({ store, sound, catalog: given }) {
     (target || $('q')).focus({ preventScroll: false });
   }
   sheet.addEventListener('cancel', e => { e.preventDefault(); closeSheet(); });
+  function leaveGameUrl() {
+    document.title = BASE_TITLE;
+    if (gameFromHash(location.hash)) {
+      try { history.replaceState(history.state, '', HASH[view] || location.pathname + location.search); } catch { /* sin historial */ }
+    }
+  }
+  async function copyLink(btn) {
+    const g = catalog.peek(openId);
+    if (!g) return;
+    const url = location.origin + location.pathname + gameHash(g);
+    try {
+      if (navigator.share && matchMedia('(pointer: coarse)').matches) { await navigator.share({ title: g.title, url }); return; }
+      await navigator.clipboard.writeText(url);
+    } catch (err) {
+      if (err?.name === 'AbortError') return; // cerró el menú de compartir
+      prompt('Copia el enlace del juego:', url);
+      return;
+    }
+    btn.innerHTML = ICONS.check;
+    btn.setAttribute('aria-label', 'Enlace copiado');
+    btn.classList.add('is-done');
+    sound.play('tick');
+    setTimeout(() => { btn.innerHTML = ICONS.link; btn.setAttribute('aria-label', 'Copiar enlace del juego'); btn.classList.remove('is-done'); }, 1800);
+  }
   sheet.addEventListener('click', e => {
     if (e.target === sheet) return closeSheet(); // clic en el fondo
     if (e.target.closest('[data-close]')) return closeSheet();
+    const link = e.target.closest('[data-link]');
+    if (link) return copyLink(link);
     const open = e.target.closest('[data-open]');
     if (open) return openDetail(open.dataset.open);
     const chip = e.target.closest('[data-genre]');
@@ -575,7 +612,15 @@ export function startApp({ store, sound, catalog: given }) {
 
   // ---------- Vistas: inicio (menú de consola) y catálogo ----------
   const HASH = { catalog: '#juegos', calendar: '#lanzamientos' };
-  const viewFromHash = () => Object.keys(HASH).find(v => HASH[v] === location.hash) || 'home';
+  const viewFromHash = () => (gameFromHash(location.hash) ? 'catalog' : Object.keys(HASH).find(v => HASH[v] === location.hash) || 'home');
+  const BASE_TITLE = document.title;
+  // Abrir el juego de un enlace; si no existe, queda el catálogo
+  async function openFromHash() {
+    const id = gameFromHash(location.hash);
+    if (!id) return;
+    await openDetail(id);
+    if (openId !== id) { if (sheet.open) closeSheet(); else leaveGameUrl(); }
+  }
   let view = viewFromHash();
   document.body.dataset.view = view;
   const calendar = initCalendar({ store, sound });
@@ -620,7 +665,10 @@ export function startApp({ store, sound, catalog: given }) {
       home.focus();
     }
   }
-  window.addEventListener('popstate', () => showView(viewFromHash(), { push: false }));
+  window.addEventListener('popstate', async () => {
+    await showView(viewFromHash(), { push: false });
+    if (gameFromHash(location.hash) && gameFromHash(location.hash) !== openId) openFromHash();
+  });
 
   async function runApp(app, btn) {
     if (app === 'search') {
@@ -785,6 +833,7 @@ export function startApp({ store, sound, catalog: given }) {
       if (view === 'home') home.focus();
       else if (view === 'calendar') calendar.show();
       maybeShowToast();
+      openFromHash();
     },
   };
 }

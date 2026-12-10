@@ -774,3 +774,48 @@ test('account: the link in the email brings you back signed in, and a stale link
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('each game has its own link: opening it shows the address, the link opens the game, closing goes back', async () => {
+  const fake = fakeSupabase(100);
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  await serve(ctx, { supabase: fake.handler });
+  // http://click.test no es un origen seguro y no tiene portapapeles: uno que apunta lo copiado
+  await ctx.addInitScript(() => {
+    if (location.protocol === 'about:') return;
+    localStorage.setItem('click.booted', 'true');
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async t => { window.__copied = t; } } });
+  });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto(ORIGIN + '/#juegos');
+  await page.click('.tile[data-id="5000"]');
+  await page.waitForSelector('#sheet[open] .ocase');
+  assert.match(page.url(), /#juego\/5000-juego-de-prueba-0$/);
+  assert.match(await page.title(), /^Juego de prueba 0/);
+  await page.click('#sheet .sheet__link');
+  await page.waitForFunction(() => window.__copied);
+  assert.equal(await page.evaluate(() => window.__copied), `${ORIGIN}/#juego/5000-juego-de-prueba-0`);
+  await page.waitForFunction(() => /copiado/i.test(document.querySelector('#sheet .sheet__link').getAttribute('aria-label')));
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#sheet', { state: 'hidden' });
+  assert.match(page.url(), /#juegos$/);
+  assert.doesNotMatch(await page.title(), /Juego de prueba/);
+  // Un enlace abre directamente ese juego, aunque no esté entre los cargados
+  await page.goto(ORIGIN + '/#juego/5099-juego-de-prueba-99');
+  await page.waitForSelector('#sheet[open] .ocase');
+  assert.equal(await page.textContent('#sheetTitle'), 'Juego de prueba 99');
+  assert.equal(await page.evaluate(() => document.body.dataset.view), 'catalog');
+  // Un enlace a un juego que no existe deja el catálogo abierto sin errores
+  await page.goto(ORIGIN + '/#juego/1');
+  await page.waitForSelector('#sheet', { state: 'hidden' });
+  await page.waitForFunction(() => location.hash === '#juegos');
+  // Y al cargar la web de cero con ese enlace, igual
+  await page.goto('about:blank');
+  await page.goto(ORIGIN + '/#juego/1');
+  await page.waitForSelector('.tile');
+  await page.waitForFunction(() => location.hash === '#juegos', null, { timeout: 5000 });
+  assert.equal(await page.isVisible('#sheet'), false);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
