@@ -447,12 +447,23 @@ test('tapping a background icon in empty space collects a coin', async () => {
   await ctx.close();
 });
 
+test('with reduced motion the background icons stand still', async () => {
+  const { page, ctx } = await open({ view: 'home', reducedMotion: 'reduce' });
+  const pos = () => page.$$eval('.sky__it svg', ss => ss.map(s => { const r = s.getBoundingClientRect(); return `${Math.round(r.left)},${Math.round(r.top)}`; }).join(' '));
+  const a = await pos();
+  await page.waitForTimeout(900);
+  assert.equal(await pos(), a);
+  await ctx.close();
+});
+
 test('icons hidden behind the side controllers cannot be popped', async () => {
   const { page, ctx } = await open({ view: 'home', reducedMotion: 'reduce' });
   // Coloca un icono justo detrás del mando izquierdo y haz clic ahí
   const pt = await page.evaluate(() => {
     const el = document.querySelector('.sky__it');
     const rail = document.querySelector('.rail--l').getBoundingClientRect();
+    // Con animaciones reducidas todo cambio dura 1 ms: sin transición, la medida es la posición final
+    el.style.transition = 'none';
     el.style.left = `${rail.left + 10}px`;
     el.style.setProperty('--y', '45vh');
     // Cada icono tiene tamaño y desvío al azar: se centra sobre el mando para que quede detrás de verdad
@@ -461,9 +472,11 @@ test('icons hidden behind the side controllers cannot be popped', async () => {
     const r = el.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   });
+  await page.evaluate(() => document.addEventListener('click', e => { window.__hit = `${e.target.tagName}.${e.target.className}`; }, { capture: true, once: true }));
   await page.mouse.click(pt.x, pt.y);
   await page.waitForTimeout(150);
-  assert.equal(await page.evaluate(() => localStorage.getItem('click.coins')), null);
+  const hit = await page.evaluate(() => window.__hit);
+  assert.equal(await page.evaluate(() => localStorage.getItem('click.coins')), null, `clic en ${hit} (${Math.round(pt.x)}, ${Math.round(pt.y)})`);
   await ctx.close();
 });
 

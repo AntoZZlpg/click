@@ -791,7 +791,6 @@ body[data-view="home"]::before { display: none; } /* el inicio de la consola es 
 }
 @keyframes skySway { from { translate: -16px 0; } to { translate: 16px 0; } }
 html[data-motion="reduced"] .sky__it { animation: none; transform: translateY(var(--y)) rotate(calc(var(--spin) / 4)); }
-html[data-motion="reduced"] .sky__it svg { animation: none; }
 
 /* Monedas ganadas con los iconos del fondo */
 .coins {
