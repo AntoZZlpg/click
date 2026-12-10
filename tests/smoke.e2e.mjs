@@ -456,3 +456,22 @@ test('icons hidden behind the side controllers cannot be popped', async () => {
   assert.equal(await page.evaluate(() => localStorage.getItem('click.coins')), null);
   await ctx.close();
 });
+
+test('the case in the detail window opens to show the game card', async () => {
+  const { page, ctx, errors } = await open();
+  await page.click('.tile >> nth=0');
+  await page.waitForSelector('#sheet[open] .box');
+  const btn = page.locator('[data-box-toggle]');
+  assert.equal(await btn.getAttribute('aria-pressed'), 'false');
+  await btn.click();
+  await page.waitForSelector('.box.is-open');
+  assert.equal(await btn.getAttribute('aria-pressed'), 'true');
+  assert.match(await btn.textContent(), /Cerrar/);
+  await page.waitForTimeout(900);
+  assert.ok(await page.isVisible('.box .gcard'));
+  await page.click('.d-hero .box');
+  await page.waitForSelector('.box:not(.is-open)');
+  assert.equal(await btn.getAttribute('aria-pressed'), 'false');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

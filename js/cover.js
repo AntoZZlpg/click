@@ -59,3 +59,22 @@ export function caseHTML(game, size = 'sm') {
   </div>
 </div>`;
 }
+
+/**
+ * Caja que se abre: la tapa (con la portada) gira sobre la bisagra y deja ver
+ * el interior con la tarjeta del juego. Tarjeta gris para Switch y roja para Switch 2.
+ */
+export function boxHTML(game) {
+  const kind = game.platform === 'Switch 2' ? 's2' : 's1';
+  return `<div class="box">
+  <div class="box__inside" aria-hidden="true">
+    <span class="box__tray"></span>
+    <span class="box__slot"><span class="gcard gcard--${kind}"><span class="gcard__label">${coverHTML(game, 'xs')}</span></span></span>
+    <span class="box__ridges"><i></i><i></i><i></i></span>
+  </div>
+  <div class="box__lid">
+    <div class="box__front">${caseHTML(game, 'md')}</div>
+    <div class="box__back" aria-hidden="true"><span class="box__paper"><i></i><i></i><i></i><i></i><i></i></span><span class="box__clip box__clip--t"></span><span class="box__clip box__clip--b"></span></div>
+  </div>
+</div>`;
+}

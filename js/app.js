@@ -1,6 +1,6 @@
 import { GAMES } from './data.js';
 import { filterGames, allGenres } from './search.js';
-import { coverHTML, caseHTML, esc } from './cover.js';
+import { coverHTML, caseHTML, boxHTML, esc } from './cover.js';
 import { initBackdrop } from './backdrop.js';
 import { COVERS } from './covers.js';
 import { runBoot } from './boot.js';
@@ -12,6 +12,7 @@ const byId = new Map(GAMES.map(g => [g.id, g]));
 const reduced = () => !motionOn();
 
 const ICONS = {
+  box: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="12" height="18" rx="2.2" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M9 4.2 3.5 6.6v12.6L9 20.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><rect x="12.5" y="6.5" width="5" height="6.5" rx="1" fill="currentColor"/></svg>',
   fav: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.6 5.5 6 .7-4.4 4.1 1.2 5.9L12 16.5l-5.4 2.9 1.2-5.9L3.4 9.4l6-.7z" fill="currentColor"/></svg>',
   own: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3.5" width="14" height="17" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M9 8h6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
   done: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -176,8 +177,9 @@ export function startApp({ store, sound }) {
     return `<button class="icon-btn sheet__close" type="button" data-close aria-label="Cerrar ficha">${ICONS.close}</button>
       <div class="d-hero" style="--c:${g.color}">
         ${COVERS[g.id] ? `<div class="d-hero__bg" aria-hidden="true"><img src="${COVERS[g.id].file}" alt=""></div>` : ''}
-        <div class="d-hero__card">${caseHTML(g, 'md')}</div>
+        <div class="d-hero__card">${boxHTML(g)}</div>
         <span class="d-hero__score" aria-hidden="true"><b>${g.score}</b>nota</span>
+        <button class="d-hero__open" type="button" data-box-toggle aria-pressed="false">${ICONS.box}<span>Abrir la caja</span></button>
       </div>
       <div class="d-info">
       <h2 class="d-title" id="sheetTitle">${esc(g.title)}</h2>
@@ -259,8 +261,21 @@ export function startApp({ store, sound }) {
       return;
     }
     const act = e.target.closest('[data-act]');
-    if (act) toggleAction(act);
+    if (act) return toggleAction(act);
+    if (e.target.closest('[data-box-toggle], .d-hero .box')) toggleBox();
   });
+
+  // La caja de la ficha se abre y se cierra sobre su bisagra.
+  function toggleBox() {
+    const box = sheet.querySelector('.d-hero .box');
+    const btn = sheet.querySelector('[data-box-toggle]');
+    if (!box || !btn) return;
+    const open = !box.classList.contains('is-open');
+    box.classList.toggle('is-open', open);
+    btn.setAttribute('aria-pressed', String(open));
+    btn.querySelector('span').textContent = open ? 'Cerrar la caja' : 'Abrir la caja';
+    sound.play(open ? 'click' : 'close');
+  }
 
   function toggleAction(btn) {
     const k = btn.dataset.act;
