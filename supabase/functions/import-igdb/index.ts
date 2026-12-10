@@ -18,7 +18,7 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 async function twitchToken(id: string, secret: string) {
   const q = new URLSearchParams({ client_id: id, client_secret: secret, grant_type: 'client_credentials' });
   const res = await fetch(`${TOKEN_URL}?${q}`, { method: 'POST' });
-  if (!res.ok) throw new Error(`Twitch no da acceso (${res.status}): revisa TWITCH_CLIENT_ID y TWITCH_CLIENT_SECRET`);
+  if (!res.ok) throw new Error(`Twitch no da acceso (${res.status}: ${(await res.text()).slice(0, 200)}): revisa TWITCH_CLIENT_ID y TWITCH_CLIENT_SECRET`);
   return (await res.json()).access_token as string;
 }
 
