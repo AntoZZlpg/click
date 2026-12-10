@@ -397,7 +397,7 @@ test('games are shown as boxed game cases in the catalog, the home row and the d
   const r = await page.locator('.tile .gcase >> nth=0').boundingBox();
   assert.ok(r.height / r.width > 1.5, `case ratio ${r.height / r.width}`);
   await page.click('.tile >> nth=0');
-  await page.waitForSelector('#sheet[open] .d-hero__card .gcase');
+  await page.waitForSelector('#sheet[open] .ocase__tray .gcard');
   await ctx.close();
 });
 
@@ -457,21 +457,39 @@ test('icons hidden behind the side controllers cannot be popped', async () => {
   await ctx.close();
 });
 
-test('the case in the detail window opens to show the game card', async () => {
+test('a game opens as its case: the insert with the info on the left, the cartridge on the right', async () => {
   const { page, ctx, errors } = await open();
   await page.click('.tile >> nth=0');
-  await page.waitForSelector('#sheet[open] .box');
-  const btn = page.locator('[data-box-toggle]');
-  assert.equal(await btn.getAttribute('aria-pressed'), 'false');
-  await btn.click();
-  await page.waitForSelector('.box.is-open');
-  assert.equal(await btn.getAttribute('aria-pressed'), 'true');
-  assert.match(await btn.textContent(), /Cerrar/);
-  await page.waitForTimeout(900);
-  assert.ok(await page.isVisible('.box .gcard'));
-  await page.click('.d-hero .box');
-  await page.waitForSelector('.box:not(.is-open)');
-  assert.equal(await btn.getAttribute('aria-pressed'), 'false');
+  await page.waitForSelector('#sheet[open] .ocase');
+  assert.equal(await page.locator('[data-box-toggle]').count(), 0);
+  assert.equal(await page.locator('.ocase__paper #sheetTitle').count(), 1);
+  assert.equal(await page.locator('.ocase__paper [data-act]').count(), 4);
+  assert.equal(await page.locator('.ocase__tray .gcard').count(), 1);
+  await page.waitForTimeout(1600);
+  assert.equal(await page.locator('.ocase__flap').count(), 0, 'the swinging lid is gone once open');
+  const paper = await page.locator('.ocase__paper').boundingBox();
+  const tray = await page.locator('.ocase__tray').boundingBox();
+  assert.ok(paper.x + paper.width <= tray.x + 1, 'insert on the left, tray on the right');
+  assert.ok(await page.isVisible('#sheetTitle'));
+  // Otro juego desde «Si te gusta, prueba»: cambia el cartucho y la hoja
+  const first = await page.textContent('#sheetTitle');
+  await page.locator('.d-similar button >> nth=0').click();
+  await page.waitForFunction(t => document.querySelector('#sheetTitle').textContent !== t, first);
+  assert.equal(await page.locator('.ocase__tray .gcard').count(), 1);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('on a phone the case opens with the tray on top and the insert below', async () => {
+  const { page, ctx, errors } = await open({ ...devices['iPhone 13'] });
+  await page.locator('.tile >> nth=0').tap();
+  await page.waitForSelector('#sheet[open] .ocase');
+  await page.waitForTimeout(1600);
+  const paper = await page.locator('.ocase__paper').boundingBox();
+  const tray = await page.locator('.ocase__tray').boundingBox();
+  assert.ok(tray.y + tray.height <= paper.y + 1, 'tray above the insert');
+  const vw = page.viewportSize().width;
+  assert.ok(paper.x >= 0 && paper.x + paper.width <= vw, 'insert fits the screen');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -526,5 +544,16 @@ test('no game case sits inside an inline box (Firefox would squash its ring and 
   await page.goto(ORIGIN + '/');
   await page.waitForSelector('.htile .gcase');
   assert.deepEqual([...new Set(await page.evaluate(inlineParents))], []);
+  await ctx.close();
+});
+
+test('nothing is wider than a small 320px phone, on any view', async () => {
+  const { page, ctx } = await open({ ...devices['iPhone SE'], view: 'home' });
+  for (const hash of ['/', '/#juegos', '/#lanzamientos']) {
+    await page.goto(ORIGIN + hash);
+    await page.waitForTimeout(600);
+    const w = await page.evaluate(() => document.documentElement.scrollWidth);
+    assert.ok(w <= 320, `${hash} is ${w}px wide`);
+  }
   await ctx.close();
 });

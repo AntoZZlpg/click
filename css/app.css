@@ -105,7 +105,7 @@ kbd { font-family: inherit; }
 
 /* ---------- Buscador ---------- */
 .main { flex: 1; padding: 10px clamp(16px, 4vw, 44px) 40px; }
-.finder { display: grid; gap: 16px; margin-bottom: 22px; }
+.finder { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-bottom: 22px; }
 .search {
   position: relative;
   display: flex; align-items: center;
@@ -384,7 +384,6 @@ kbd { font-family: inherit; }
 }
 .gcase .cover::before { display: none; }
 .gcase .cover__badge { display: none; } /* la consola ya va en la banda */
-.d-hero__card .gcase { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18), 0 30px 50px -18px rgba(0, 0, 0, 0.65); }
 .tile__frame.is-tilting .gcase { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18), 0 26px 40px -18px rgba(20, 20, 30, 0.55); }
 
 /* ---------- Vacío ---------- */
@@ -435,41 +434,9 @@ dialog { color: var(--ink); }
 }
 .sheet::backdrop, .compare::backdrop { background: var(--scrim); opacity: 0; transition: opacity 240ms ease; }
 .sheet.is-open::backdrop, .compare.is-open::backdrop { opacity: 1; }
-.sheet__inner { height: 100%; display: grid; grid-template-columns: minmax(300px, 42%) 1fr; }
-.sheet__close { position: absolute; top: 16px; right: 16px; z-index: 3; background: var(--tile); box-shadow: 0 6px 16px -6px rgba(0, 0, 0, 0.35); }
-.d-hero {
-  position: relative; overflow: hidden; isolation: isolate;
-  background: var(--c);
-  display: grid; place-items: center;
-}
-.d-hero__bg { position: absolute; inset: 0; z-index: -1; transform: scale(1.15); }
-.d-hero__bg img { width: 100%; height: 100%; object-fit: cover; filter: blur(26px) saturate(1.5); opacity: 0.9; }
-.d-hero::after { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.18), rgba(0, 0, 0, 0.3) 75%); }
-.d-hero__card { width: min(220px, 60%); transform: rotate(-3deg); transition: transform 560ms var(--ease-out); }
-/* Con la caja abierta, se aparta a la derecha para que quepa la tapa */
-.d-hero__card:has(.box.is-open) { transform: translateX(36%) rotate(-1deg) scale(0.8); }
-.d-hero__card .cover__img { opacity: 1; transform: none; }
-.d-hero__score {
-  position: absolute; left: 22px; bottom: 22px;
-  width: 64px; height: 64px; border-radius: 50%;
-  display: grid; place-content: center; text-align: center;
-  background: var(--red); color: #fff;
-  box-shadow: 0 0 0 4px #fff, 0 10px 20px -8px rgba(0, 0, 0, 0.5);
-  font-size: 10px; font-weight: 800; line-height: 1;
-}
-.d-hero__score b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
-.d-info { overflow-y: auto; overscroll-behavior: contain; padding: 30px 34px 34px; }
-@media (max-width: 720px) {
-  .sheet { width: calc(100vw - 24px); height: calc(100dvh - 24px); border-radius: 26px; }
-  .sheet__inner { display: block; overflow-y: auto; overscroll-behavior: contain; }
-  .d-hero { height: 270px; }
-  .d-hero__card { width: 150px; }
-  .d-hero__score { width: 54px; height: 54px; left: 16px; bottom: 16px; }
-  .d-hero__score b { font-size: 20px; }
-  .d-info { overflow: visible; padding: 20px 20px 28px; }
-  .d-title { margin-right: 0; }
-}
-.d-title { margin: 6px 48px 4px 0; font-size: var(--fs-xl); font-weight: 800; line-height: 1.15; letter-spacing: -0.01em; text-wrap: balance; }
+.sheet__inner { height: 100%; }
+.sheet__close { position: absolute; top: 16px; right: 16px; z-index: 6; background: #fff; color: #2D2D30; box-shadow: 0 6px 16px -6px rgba(0, 0, 0, 0.45); }
+.d-title { margin: 0 0 4px; font-size: var(--fs-xl); font-weight: 800; line-height: 1.15; letter-spacing: -0.01em; text-wrap: balance; }
 .d-dev { margin: 0; color: var(--ink-2); font-size: var(--fs-sm); }
 .d-stats { display: grid; grid-template-columns: repeat(4, 1fr); margin: 20px 0; padding: 0; list-style: none; border-radius: 16px; background: var(--screen); }
 .d-stats li { padding: 12px 10px; text-align: center; }
@@ -763,6 +730,13 @@ body[data-view="home"]::before { display: none; } /* el inicio de la consola es 
 .app-btn:focus .app-btn__label, .app-btn.is-hinting .app-btn__label { opacity: 1; transform: translateX(-50%); }
 .app-btn:not(:focus) .app-btn__label { opacity: 0; }
 .app-btn.is-hinting .app-btn__label { opacity: 1; }
+@media (max-width: 720px) {
+  /* En el móvil, el nombre del primer y del último botón se pega a su borde para no salirse de la pantalla */
+  .home__apps li:first-child .app-btn__label { left: 0; transform: translateY(-4px); }
+  .home__apps li:last-child .app-btn__label { left: auto; right: 0; transform: translateY(-4px); }
+  .home__apps li:first-child .app-btn:is(:focus, .is-hinting) .app-btn__label,
+  .home__apps li:last-child .app-btn:is(:focus, .is-hinting) .app-btn__label { transform: none; }
+}
 
 /* Barra inferior con los botones, como en la consola */
 .hints__legal { display: flex; align-items: center; gap: 10px; }
@@ -826,88 +800,139 @@ html[data-motion="reduced"] .sky__it svg { animation: none; }
   text-shadow: 0 2px 0 #fff, 0 0 8px rgba(255, 196, 46, 0.5);
 }
 
-/* ---------- Caja que se abre (ficha) ---------- */
-.box { position: relative; aspect-ratio: 10 / 16; perspective: 1300px; cursor: pointer; }
-.box__inside, .box__back {
-  --rad: 4% 6% 6% 4% / 2.5% 3.75% 3.75% 2.5%;
-  container-type: inline-size;
-  border-radius: var(--rad);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0) 20%, rgba(0, 0, 0, 0.16)), #C92536;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 30px 50px -18px rgba(0, 0, 0, 0.65);
+/* ---------- Ficha: la caja del juego abierta ----------
+   A la izquierda, el interior de la tapa con la hoja impresa (la información);
+   a la derecha, la bandeja con el cartucho en su ranura. En el móvil, la bandeja
+   va arriba y la hoja debajo. */
+.sheet:has(.ocase) {
+  /* Dos mitades con la proporción de una caja (10:16) y la bisagra en medio */
+  height: min(660px, calc(100dvh - 48px)); width: min(calc(min(660px, calc(100dvh - 48px)) * 1.25 + 16px), calc(100vw - 48px));
+  background: none; border-radius: 30px; overflow: visible; box-shadow: none;
 }
-.box__inside { position: absolute; inset: 0; }
-.box__tray {
-  position: absolute; inset: 3.5% 4.5% 3.5% 8%; border-radius: 3cqw;
+.ocase {
+  --shell: #C92536;
+  position: relative; height: 100%;
+  display: grid; grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr); grid-template-areas: "lid hinge tray";
+}
+/* El plástico va en dos mitades (y la sombra aparte) para que, al abrir,
+   la mitad de la tapa aparezca solo cuando la tapa gira hacia ella. */
+.ocase__shadow { position: absolute; inset: 0; border-radius: 30px; box-shadow: var(--shadow-float); }
+.ocase__shell {
+  grid-row: 1; position: relative;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0) 18%, rgba(0, 0, 0, 0.16)), var(--shell);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+.ocase__shell--l { grid-column: 1 / 3; border-radius: 30px 0 0 30px; margin-right: -1px; }
+.ocase__shell--r { grid-column: 3; border-radius: 0 30px 30px 0; }
+.ocase__lid { grid-area: lid; position: relative; min-height: 0; padding: 14px 10px 14px 26px; }
+.ocase__hinge {
+  position: relative;
+  grid-area: hinge; margin: 18px 0; border-radius: 8px;
+  background: repeating-linear-gradient(180deg, rgba(0, 0, 0, 0.28) 0 3px, rgba(0, 0, 0, 0.12) 3px 9px);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2);
+}
+.ocase__tray {
+  grid-area: tray; position: relative; min-height: 0; margin: 14px 14px 14px 10px; border-radius: 20px;
   background: linear-gradient(180deg, #A81B2B, #BF2333 60%, #B21F2F);
-  box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.38), inset 0 -1px 0 rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 4px 12px rgba(0, 0, 0, 0.4), inset 0 -1px 0 rgba(255, 255, 255, 0.14);
 }
-.box__slot {
-  position: absolute; left: 54%; top: 9%; width: 50%; translate: -50% 0;
-  aspect-ratio: 21 / 31; border-radius: 4cqw;
+/* Pestañas de plástico transparente que sujetan la hoja */
+.ocase__clip { position: absolute; left: 9px; z-index: 2; width: 26px; height: 64px; border-radius: 8px; background: rgba(255, 255, 255, 0.45); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5), 0 2px 6px rgba(0, 0, 0, 0.18); }
+.ocase__clip--t { top: 16%; }
+.ocase__clip--b { bottom: 16%; }
+.ocase__paper {
+  height: 100%; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  container-type: inline-size;
+  border-radius: 14px; background: var(--tile);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06), 0 2px 10px rgba(0, 0, 0, 0.25);
+}
+.d-art { position: relative; height: 150px; overflow: hidden; background: var(--c); border-radius: 14px 14px 0 0; }
+.d-art img, .d-art .cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; aspect-ratio: auto; border-radius: 0; box-shadow: none; }
+.d-art img { object-position: 50% 30%; }
+.d-art::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, 0.25)); }
+.d-art .cover__img { opacity: 1; transform: none; }
+.d-info { padding: 20px 26px 28px; }
+.ocase .d-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ocase .d-stats b { font-size: var(--fs-md); }
+.ocase .d-similar ul { gap: 8px; }
+/* Si la hoja es estrecha, los cuatro datos van en dos filas para que no se corten */
+@container (max-width: 360px) {
+  .ocase .d-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ocase .d-stats li:nth-child(3) { border-left: 0; }
+  .ocase .d-stats li:nth-child(n + 3) { border-top: 2px solid var(--tile); }
+}
+
+/* La ranura y el cartucho */
+.ocase__slot {
+  position: absolute; left: 50%; top: 9%; width: 52%; translate: -50% 0;
+  container-type: inline-size;
+  aspect-ratio: 21 / 31; border-radius: 8cqw;
   display: grid; place-items: center;
   background: rgba(0, 0, 0, 0.26);
-  box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.5), 0 1px 0 rgba(255, 255, 255, 0.16);
-  filter: drop-shadow(0 4px 4px rgba(0, 0, 0, 0.35));
+  box-shadow: inset 0 4px 10px rgba(0, 0, 0, 0.5), 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 .gcard {
-  width: 84%; aspect-ratio: 21 / 31;
+  width: 86%; aspect-ratio: 21 / 31;
   display: grid; padding: 18% 9% 9%;
-  border-radius: 2.6cqw;
+  border-radius: 5cqw;
   clip-path: polygon(0 0, 76% 0, 100% 13%, 100% 100%, 0 100%);
   background:
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.16) 0 1.2cqw, transparent 1.2cqw 2.4cqw) 12% 3.5% / 60% 5% no-repeat,
-    linear-gradient(160deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 40%),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.16) 0 2.4cqw, transparent 2.4cqw 4.8cqw) 12% 3.5% / 60% 5% no-repeat,
+    linear-gradient(160deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 40%),
     #3A3A3F;
-  transition: transform 420ms var(--ease-spring) 0ms;
+  filter: drop-shadow(0 6px 6px rgba(0, 0, 0, 0.4));
 }
 .gcard--s2 { background-color: #D62839; }
-.gcard__label { position: relative; border-radius: 1.6cqw; overflow: hidden; background: #fff; padding: 1.4cqw; }
-.gcard__label .cover { height: 100%; aspect-ratio: auto; border-radius: 1cqw; box-shadow: none; }
+.gcard__label { position: relative; border-radius: 3cqw; overflow: hidden; background: #fff; padding: 2.6cqw; }
+.gcard__label .cover { height: 100%; aspect-ratio: auto; border-radius: 2cqw; box-shadow: none; }
 .gcard__label .cover__img { opacity: 1; transform: none; }
-.box.is-open .gcard { transform: translateY(-7%); transition-delay: 380ms; }
-.box__ridges { position: absolute; left: 22%; right: 14%; bottom: 10%; display: grid; gap: 3cqw; }
-.box__ridges i { height: 1.4cqw; border-radius: 1cqw; background: rgba(0, 0, 0, 0.2); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.14); }
+/* Relieve de la bandeja: el logotipo de dos pastillas y unas estrías */
+.ocase__mark { position: absolute; left: 50%; top: 70%; translate: -50% 0; display: flex; gap: 8px; }
+.ocase__mark i { width: 14px; height: 30px; border-radius: 8px; background: rgba(0, 0, 0, 0.2); box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.25), 0 1px 0 rgba(255, 255, 255, 0.18); }
+.ocase__ridges { position: absolute; left: 22%; right: 22%; bottom: 7%; display: grid; gap: 9px; }
+.ocase__ridges i { height: 5px; border-radius: 4px; background: rgba(0, 0, 0, 0.2); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.14); }
+.ocase__score {
+  position: absolute; left: 16px; bottom: 16px; rotate: -8deg;
+  width: 64px; height: 64px; border-radius: 50%;
+  display: grid; place-content: center; text-align: center;
+  background: #FFD23F; color: #2D2D30;
+  box-shadow: 0 0 0 4px #fff, 0 10px 20px -8px rgba(0, 0, 0, 0.5);
+  font-size: 10px; font-weight: 800; line-height: 1;
+}
+.ocase__score b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
 
-.box__lid {
-  position: absolute; inset: 0;
-  transform-style: preserve-3d; transform-origin: 0 50%;
-  transition: transform 760ms cubic-bezier(0.22, 1.12, 0.4, 1);
+/* La tapa que gira al abrir (solo durante la animación) */
+.ocase__flap { grid-area: tray; position: relative; z-index: 5; perspective: 2200px; pointer-events: none; }
+.ocase__leaf { position: absolute; inset: 0; transform-style: preserve-3d; transform-origin: -8px 50%; }
+.ocase__front, .ocase__back { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.ocase__front .gcase { width: 100%; height: 100%; aspect-ratio: auto; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18), 0 30px 50px -18px rgba(0, 0, 0, 0.6); }
+.ocase__front .cover__img { opacity: 1; transform: none; }
+.ocase__back {
+  transform: rotateY(180deg); border-radius: 30px 0 0 30px;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0)), var(--shell);
 }
-.box.is-open .box__lid { transform: rotateY(-158deg); }
-.box__front, .box__back { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
-.box__front .gcase { width: 100%; height: 100%; }
-.box__back { transform: rotateY(180deg); }
-.box__paper {
-  position: absolute; inset: 4% 8% 4% 5%; border-radius: 2cqw;
-  display: flex; flex-direction: column; gap: 5cqw; padding: 16% 12%;
-  background: #F4F2EE;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
-}
-.box__paper i { display: block; height: 2.2cqw; border-radius: 2cqw; background: rgba(45, 45, 48, 0.14); }
-.box__paper i:first-child { width: 55%; height: 4.4cqw; background: var(--red); opacity: 0.8; }
-.box__paper i:nth-child(3) { width: 80%; }
-.box__paper i:last-child { width: 40%; }
-.box__clip { position: absolute; left: 1.6%; width: 4.5%; height: 11%; border-radius: 2cqw; background: rgba(255, 255, 255, 0.4); }
-.box__clip--t { top: 16%; }
-.box__clip--b { bottom: 16%; }
+.ocase__back::after { content: ""; position: absolute; inset: 14px 10px 14px 26px; border-radius: 14px; background: var(--tile); }
 
-.d-hero__open {
-  position: absolute; right: 22px; bottom: 22px;
-  display: inline-flex; align-items: center; gap: 8px;
-  min-height: 44px; padding: 0 16px 0 12px; border: 0; border-radius: 999px;
-  background: rgba(255, 255, 255, 0.94); color: #2D2D30;
-  font-weight: 800; font-size: var(--fs-sm);
-  box-shadow: 0 10px 20px -8px rgba(0, 0, 0, 0.5);
-  transition: transform 120ms var(--ease-out);
-}
-.d-hero__open svg { width: 20px; height: 20px; }
-.d-hero__open:active { transform: scale(0.96); }
-.d-hero__open[aria-pressed="true"] { background: var(--ink); color: var(--screen); }
 @media (max-width: 720px) {
-  /* En el móvil, solo el icono para no tapar la caja abierta; el texto sigue para lectores de pantalla */
-  .d-hero__open { right: 16px; bottom: 16px; width: 48px; height: 48px; padding: 0; justify-content: center; }
-  .d-hero__open span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .d-hero__open svg { width: 22px; height: 22px; }
+  .sheet:has(.ocase) { width: calc(100vw - 20px); height: calc(100dvh - 20px); border-radius: 24px; }
+  .ocase { grid-template-columns: minmax(0, 1fr); grid-template-rows: 220px 12px minmax(0, 1fr); grid-template-areas: "tray" "hinge" "lid"; }
+  .ocase__shadow { border-radius: 24px; }
+  .ocase__shell--r { grid-column: 1; grid-row: 1; border-radius: 24px 24px 0 0; }
+  .ocase__shell--l { grid-column: 1; grid-row: 2 / 4; border-radius: 0 0 24px 24px; margin: -1px 0 0; }
+  .ocase__tray { margin: 12px 12px 4px; }
+  .ocase__hinge { margin: 0 18px; background: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.28) 0 3px, rgba(0, 0, 0, 0.12) 3px 9px); }
+  .ocase__lid { padding: 4px 12px 12px; }
+  .ocase__clip { display: none; }
+  .ocase__slot { top: 50%; width: auto; height: 82%; translate: -50% -50%; }
+  .ocase__mark, .ocase__ridges { display: none; }
+  .ocase__score { left: 14px; bottom: 14px; width: 54px; height: 54px; }
+  .ocase__score b { font-size: 20px; }
+  .ocase__flap { justify-self: center; width: 128px; margin: 12px 0 4px; }
+  .ocase__leaf { transform-origin: 0 50%; }
+  .ocase__back { display: none; }
+  .d-art { height: 120px; }
+  .d-info { padding: 18px 18px 24px; }
+  .sheet__close { top: 12px; right: 12px; }
 }
 
 /* ---------- Calendario de lanzamientos ---------- */
@@ -991,9 +1016,17 @@ html[data-motion="reduced"] .sky__it svg { animation: none; }
   .rel__date, .rel__case { grid-row: 1 / span 2; }
 }
 @media (max-width: 380px) {
+  /* En un móvil de 320 px nada puede ser más ancho que la pantalla */
+  .bar__right { gap: 0; }
+  .logo { gap: 6px; }
+  .logo__word { font-size: 21px; }
+  .filters .seg { max-width: 100%; }
+  .filters .pick { flex: 1 1 0; min-width: 0; }
+  .pick select { min-width: 0; width: 100%; padding-right: 34px; background-position: right 12px center; }
   .cal { padding-left: 12px; padding-right: 12px; }
   .rel { grid-template-columns: 50px 28px minmax(0, 1fr) 44px; gap: 8px; padding-right: 4px; }
   .rel__case .gcase { width: 28px; }
   .rel__date span { font-size: 10px; letter-spacing: -0.01em; }
 }
 @media (max-width: 720px) { .home__apps { gap: 6px; } .app-btn { width: 44px; height: 44px; } .app-btn svg { width: 20px; height: 20px; } }
+@media (max-width: 380px) { .home__apps { gap: 3px; padding-left: 8px; padding-right: 8px; } .app-btn { width: 40px; height: 40px; } }

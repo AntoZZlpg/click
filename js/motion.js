@@ -145,42 +145,81 @@ export function countUp(el, to, { from = 0, duration = 650, format = v => String
   requestAnimationFrame(step);
 }
 
-// ---------- Ficha: entra por partes ----------
-export function enterSheet(body, { flown = false } = {}) {
+// ---------- Ficha: la caja se abre ----------
+// Entrada de la hoja impresa de la tapa: la portada y luego cada parte, en cascada.
+export function enterSheet(body, { delay = 0 } = {}) {
   if (!motionOn()) return;
-  const hero = body.querySelector('.d-hero');
-  const card = body.querySelector('.d-hero__card');
-  const bg = body.querySelector('.d-hero__bg');
-  anim(bg, [{ transform: 'scale(1.5)', opacity: 0 }, { transform: 'scale(1.15)', opacity: 1 }], { duration: 900, delay: 40, easing: EASE.out });
-  if (!flown) {
-    anim(hero, [{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'ease' });
-    anim(card, [{ transform: 'translateY(40px) rotate(-10deg) scale(0.85)', opacity: 0 }, { transform: 'rotate(-3deg)', opacity: 1 }], { duration: 700, delay: 80, easing: EASE.springSoft });
-  }
-  anim(body.querySelector('.d-hero__score'), [{ transform: 'scale(0) rotate(-40deg)' }, { transform: 'none' }], { duration: 560, delay: 480, easing: EASE.spring });
-  [...body.querySelectorAll('.d-title, .d-dev, .d-stats li, .d-blurb, .d-genres, .act, .d-similar li')].forEach((el, i) =>
-    anim(el, [{ transform: 'translateX(24px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 420, delay: 160 + Math.min(i, 14) * 32, easing: EASE.out }));
+  anim(body.querySelector('.d-art'), [{ opacity: 0, transform: 'scale(1.06)' }, { opacity: 1, transform: 'none' }], { duration: 520, delay, easing: EASE.out });
+  [...body.querySelectorAll('.d-title, .d-dev, .d-stats, .d-blurb, .d-genres, .act, .d-similar li')].forEach((el, i) =>
+    anim(el, [{ transform: 'translateY(12px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 380, delay: delay + 70 + Math.min(i, 14) * 28, easing: EASE.out }));
 }
 
-// ---------- Ventana central: aparece y la portada vuela desde su casilla ----------
-export function openWindow(win, card, fromCover) {
-  if (!motionOn()) return;
+/**
+ * Abre la ficha como una caja de juego: la caja cerrada vuela desde su casilla
+ * hasta la bandeja y la tapa gira sobre la bisagra hasta quedar a la izquierda,
+ * donde está la hoja con la información. En el móvil la tapa gira y se desvanece.
+ * Devuelve cuántos ms tarda en verse la hoja, para empezar a contar los números.
+ */
+export function openCase(win, ocase, frontHTML, fromCover, onUnlatch) {
+  if (!motionOn() || !ocase) return 0;
+  const desk = !matchMedia('(max-width: 720px)').matches;
   anim(win, [{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: 'ease' });
-  anim(win, [{ transform: 'translateY(14px) scale(0.96)' }, { transform: 'none' }], { duration: 460, easing: EASE.springSoft, composite: 'add' });
-  if (!fromCover || !card) return;
-  const r1 = fromCover.getBoundingClientRect();
-  const r2 = card.getBoundingClientRect();
-  if (!r1.width || !card.offsetWidth) return;
-  const dx = r1.left + r1.width / 2 - (r2.left + r2.width / 2);
-  const dy = r1.top + r1.height / 2 - (r2.top + r2.height / 2);
-  const k = r1.width / card.offsetWidth;
-  fromCover.style.visibility = 'hidden';
-  const a = card.animate([
-    { transform: `translate(${dx}px, ${dy}px) scale(${k})` },
-    { transform: 'translate(0, 0) scale(1.06) rotate(-6deg)', offset: 0.72 },
-    { transform: 'rotate(-3deg)' },
-  ], { duration: 640, easing: EASE.out });
-  const show = () => { fromCover.style.visibility = ''; };
-  a.finished.then(show, show);
+
+  const flap = document.createElement('div');
+  flap.className = 'ocase__flap';
+  flap.setAttribute('aria-hidden', 'true');
+  flap.innerHTML = `<div class="ocase__leaf"><div class="ocase__front">${frontHTML}</div><div class="ocase__back"></div></div>`;
+  ocase.appendChild(flap);
+  const leaf = flap.firstElementChild;
+
+  // 1. La caja cerrada llega volando desde su casilla (o aparece en su sitio).
+  const FLY = 380;
+  const r1 = fromCover?.getBoundingClientRect();
+  const r2 = flap.getBoundingClientRect();
+  if (r1?.width && r2.width) {
+    const dx = r1.left + r1.width / 2 - (r2.left + r2.width / 2);
+    const dy = r1.top + r1.height / 2 - (r2.top + r2.height / 2);
+    fromCover.style.visibility = 'hidden';
+    const a = flap.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${r1.width / r2.width}) rotate(-3deg)` }, { transform: 'none' }], { duration: FLY, easing: EASE.out });
+    const show = () => { fromCover.style.visibility = ''; };
+    a.finished.then(show, show);
+  } else {
+    flap.animate([{ transform: 'translateY(24px) scale(0.92)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: FLY, easing: EASE.out });
+  }
+
+  // 2. La tapa se abre sobre la bisagra.
+  const TURN = desk ? 640 : 480;
+  const turn = leaf.animate(desk
+    ? [{ transform: 'rotateY(0deg)' }, { transform: 'rotateY(-180deg)' }]
+    : [{ transform: 'rotateY(0deg)', opacity: 1 }, { transform: 'rotateY(-60deg)', opacity: 1, offset: 0.45 }, { transform: 'rotateY(-120deg)', opacity: 0 }],
+  { duration: TURN, delay: FLY, easing: 'cubic-bezier(0.55, 0, 0.25, 1)', fill: 'forwards' });
+  const t = setTimeout(() => onUnlatch?.(), FLY);
+  const end = () => { clearTimeout(t); flap.remove(); };
+  turn.finished.then(end, end);
+
+  // La tapa (con la hoja) solo existe cuando la caja se abre: en el escritorio
+  // aparece cuando la tapa pasa de 90°, y queda debajo de su cara interior.
+  // Antes, solo se ve la mitad de la bandeja, tapada por la caja cerrada.
+  const hide = desk ? FLY + TURN * 0.5 : FLY;
+  ocase.querySelectorAll('.ocase__lid, .ocase__hinge, .ocase__shell--l, .ocase__shadow').forEach(el =>
+    el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.999 }, { opacity: 1 }], { duration: hide }));
+  // La bandeja está debajo de la caja cerrada: no se ve hasta que la caja llega.
+  ocase.querySelectorAll('.ocase__shell--r, .ocase__tray').forEach(el =>
+    el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.999 }, { opacity: 1 }], { duration: FLY }));
+
+  // 3. El cartucho asoma un poco al levantarse la tapa y la pegatina de la nota salta.
+  anim(ocase.querySelector('.gcard'), [{ transform: 'none' }, { transform: 'translateY(-6%)' }, { transform: 'none' }], { duration: 520, delay: FLY + TURN * 0.3, easing: EASE.out });
+  anim(ocase.querySelector('.ocase__score'), [{ transform: 'scale(0) rotate(-40deg)' }, { transform: 'rotate(-8deg)' }], { duration: 520, delay: FLY + TURN * 0.55, easing: EASE.spring });
+
+  // La hoja aparece justo cuando la tapa se posa (su cara interior es la hoja vacía).
+  const content = desk ? FLY + TURN - 20 : FLY + 160;
+  enterSheet(ocase, { delay: content });
+  return content;
+}
+
+// Con la caja ya abierta, otro juego: el cartucho nuevo entra en la ranura.
+export function swapCard(card) {
+  anim(card, [{ transform: 'translateY(-130%)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 460, easing: EASE.springSoft });
 }
 
 export function closeWindow(win, done) {

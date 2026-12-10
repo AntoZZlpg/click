@@ -1,19 +1,18 @@
 import { GAMES } from './data.js';
 import { filterGames, allGenres } from './search.js';
-import { coverHTML, caseHTML, boxHTML, esc } from './cover.js';
+import { coverHTML, caseHTML, cardHTML, esc } from './cover.js';
 import { initBackdrop } from './backdrop.js';
 import { initCalendar } from './calendar.js';
 import { COVERS } from './covers.js';
 import { runBoot } from './boot.js';
 import { initHome, pushRecent } from './home.js';
-import { motionOn, enterPage, enterTiles, initTilt, moveInk, moveThumb, countUp, enterSheet, openWindow, closeWindow, switchView, burst, bump, pop, rise, win, themeReveal } from './motion.js';
+import { motionOn, enterPage, enterTiles, initTilt, moveInk, moveThumb, countUp, enterSheet, openCase, swapCard, closeWindow, switchView, burst, bump, pop, rise, win, themeReveal } from './motion.js';
 
 const $ = id => document.getElementById(id);
 const byId = new Map(GAMES.map(g => [g.id, g]));
 const reduced = () => !motionOn();
 
 const ICONS = {
-  box: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="12" height="18" rx="2.2" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M9 4.2 3.5 6.6v12.6L9 20.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><rect x="12.5" y="6.5" width="5" height="6.5" rx="1" fill="currentColor"/></svg>',
   fav: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.6 5.5 6 .7-4.4 4.1 1.2 5.9L12 16.5l-5.4 2.9 1.2-5.9L3.4 9.4l6-.7z" fill="currentColor"/></svg>',
   own: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3.5" width="14" height="17" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M9 8h6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
   done: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -176,12 +175,19 @@ export function startApp({ store, sound }) {
       .sort((a, b) => b.score - a.score).slice(0, 4);
     const pressed = k => (k === 'compare' ? store.compare().includes(g.id) : store.has(k, g.id));
     return `<button class="icon-btn sheet__close" type="button" data-close aria-label="Cerrar ficha">${ICONS.close}</button>
-      <div class="d-hero" style="--c:${g.color}">
-        ${COVERS[g.id] ? `<div class="d-hero__bg" aria-hidden="true"><img src="${COVERS[g.id].file}" alt=""></div>` : ''}
-        <div class="d-hero__card">${boxHTML(g)}</div>
-        <span class="d-hero__score" aria-hidden="true"><b>${g.score}</b>nota</span>
-        <button class="d-hero__open" type="button" data-box-toggle aria-pressed="false">${ICONS.box}<span>Abrir la caja</span></button>
+      <div class="ocase" style="--c:${g.color}">
+      <span class="ocase__shadow" aria-hidden="true"></span><span class="ocase__shell ocase__shell--l" aria-hidden="true"></span><span class="ocase__shell ocase__shell--r" aria-hidden="true"></span>
+      <div class="ocase__tray" aria-hidden="true">
+        <span class="ocase__slot">${cardHTML(g)}</span>
+        <span class="ocase__mark"><i></i><i></i></span>
+        <span class="ocase__ridges"><i></i><i></i><i></i></span>
+        <span class="ocase__score"><b>${g.score}</b>nota</span>
       </div>
+      <span class="ocase__hinge" aria-hidden="true"></span>
+      <div class="ocase__lid">
+      <span class="ocase__clip ocase__clip--t" aria-hidden="true"></span><span class="ocase__clip ocase__clip--b" aria-hidden="true"></span>
+      <div class="ocase__paper">
+      <div class="d-art" aria-hidden="true">${COVERS[g.id] ? `<img src="${COVERS[g.id].file}" alt="">` : coverHTML(g, 'md')}</div>
       <div class="d-info">
       <h2 class="d-title" id="sheetTitle">${esc(g.title)}</h2>
       <p class="d-dev">${esc(g.dev)} para ${g.platform === 'Switch 2' ? 'Switch 2' : 'Switch (también funciona en Switch 2)'}</p>
@@ -198,7 +204,7 @@ export function startApp({ store, sound }) {
         return `<button class="act" type="button" data-act="${a.key}" aria-pressed="${on}" data-on="${a.on}" data-off="${a.off}">${ICONS[a.key]}<span>${on ? a.on : a.off}</span></button>`;
       }).join('')}</div>
       ${similar.length ? `<section class="d-similar"><h3>Si te gusta, prueba</h3><ul>${similar.map(s => `<li><button type="button" data-open="${s.id}" aria-label="${esc(s.title)}">${coverHTML(s, 'sm')}<span class="n" aria-hidden="true">${esc(s.title)}</span></button></li>`).join('')}</ul></section>` : ''}
-      </div>`;
+      </div></div></div></div>`;
   }
 
   function openDetail(id, from) {
@@ -211,21 +217,25 @@ export function startApp({ store, sound }) {
     store.set('recent', pushRecent(store.get('recent', []), id));
     body.innerHTML = detailHTML(g);
     body.scrollTop = 0;
-    body.querySelector('.d-info').scrollTop = 0;
+    body.querySelector('.ocase__paper').scrollTop = 0;
     markLoaded();
-    body.querySelectorAll('.d-stats b[data-to]').forEach((b, i) => setTimeout(() =>
-      countUp(b, Number(b.dataset.to), { duration: 700, format: v => (b.dataset.fmt === 'h' ? `~${v} h` : String(v)) }), 220 + i * 60));
+    let wait = 0;
     if (!wasOpen) {
       opener = from || document.activeElement;
       sheet.showModal();
       document.dispatchEvent(new Event('click:toplayer'));
       requestAnimationFrame(() => sheet.classList.add('is-open'));
-      openWindow(sheet, body.querySelector('.d-hero__card'), fromCover);
+      // La caja cerrada vuela desde su casilla y la tapa se abre sobre la bisagra.
+      wait = openCase(sheet, body.querySelector('.ocase'), caseHTML(g, 'md'), fromCover, () => sound.play('click'));
       sound.play('open');
     } else {
+      // Otro juego con la caja ya abierta: se cambia el cartucho y la hoja.
+      swapCard(body.querySelector('.gcard'));
+      enterSheet(body);
       sound.play('tick');
     }
-    enterSheet(body, { flown: !!fromCover });
+    body.querySelectorAll('.d-stats b[data-to]').forEach((b, i) => setTimeout(() =>
+      countUp(b, Number(b.dataset.to), { duration: 700, format: v => (b.dataset.fmt === 'h' ? `~${v} h` : String(v)) }), wait + 220 + i * 60));
     sheet.querySelector('[data-close]').focus({ preventScroll: true });
   }
 
@@ -263,20 +273,7 @@ export function startApp({ store, sound }) {
     }
     const act = e.target.closest('[data-act]');
     if (act) return toggleAction(act);
-    if (e.target.closest('[data-box-toggle], .d-hero .box')) toggleBox();
   });
-
-  // La caja de la ficha se abre y se cierra sobre su bisagra.
-  function toggleBox() {
-    const box = sheet.querySelector('.d-hero .box');
-    const btn = sheet.querySelector('[data-box-toggle]');
-    if (!box || !btn) return;
-    const open = !box.classList.contains('is-open');
-    box.classList.toggle('is-open', open);
-    btn.setAttribute('aria-pressed', String(open));
-    btn.querySelector('span').textContent = open ? 'Cerrar la caja' : 'Abrir la caja';
-    sound.play(open ? 'click' : 'close');
-  }
 
   function toggleAction(btn) {
     const k = btn.dataset.act;

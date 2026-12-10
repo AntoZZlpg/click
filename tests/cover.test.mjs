@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { coverTitle, coverHTML, caseHTML, boxHTML } from '../js/cover.js';
+import { coverTitle, coverHTML, caseHTML, cardHTML } from '../js/cover.js';
 import { GAMES } from '../js/data.js';
 
 test('coverTitle splits a franchise prefix from the subtitle', () => {
@@ -57,13 +57,12 @@ test('caseHTML wraps the cover in a game case with a console band', () => {
   assert.match(caseHTML(two, 'md'), /<span class="gcase__plat">Switch 2<\/span>/);
 });
 
-test('boxHTML is a case that opens: lid with the front, inside with the game card', () => {
+test('cardHTML is the game card: grey for Switch, red for Switch 2, with the cover on its label', () => {
   const one = GAMES.find(g => g.platform === 'Switch');
   const two = GAMES.find(g => g.platform === 'Switch 2');
-  const a = boxHTML(one);
-  assert.match(a, /class="box"/);
-  assert.match(a, /class="box__lid"/);
-  assert.ok(a.includes(caseHTML(one, 'md')), 'the lid shows the closed case');
+  const a = cardHTML(one);
   assert.match(a, /class="gcard gcard--s1"/);
-  assert.match(boxHTML(two), /class="gcard gcard--s2"/);
+  assert.match(cardHTML(two), /class="gcard gcard--s2"/);
+  assert.match(a, /class="gcard__label"/);
+  assert.ok(a.includes(coverHTML(one, 'xs')), 'the label shows the cover');
 });
