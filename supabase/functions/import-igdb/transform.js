@@ -62,7 +62,7 @@ export function transformGame(g, platformIds) {
   const counts = (g.multiplayer_modes ?? [])
     .filter(m => ours.includes(id(m.platform)))
     .flatMap(m => [m.offlinemax, m.onlinemax, m.offlinecoopmax, m.onlinecoopmax])
-    .filter(n => typeof n === 'number' && n > 0);
+    .filter(n => typeof n === 'number' && n > 0 && n <= 1000); // 99999 = «sin límite»: no es un dato
   const players = counts.length ? Math.max(...counts)
     : modes.length === 1 && modes[0] === 'single' ? 1 : null;
 
@@ -102,7 +102,8 @@ export function transformGame(g, platformIds) {
   };
 }
 
-const hours = s => (typeof s === 'number' && s > 0 ? Math.max(1, Math.round(s / 3600)) : null);
+// Más de 5000 horas no es una partida real: es un dato erróneo
+const hours = s => (typeof s === 'number' && s > 0 && s <= 5000 * 3600 ? Math.max(1, Math.round(s / 3600)) : null);
 export const toHours = t => ({ id: t.game_id, hours_main: hours(t.normally), hours_complete: hours(t.completely) });
 
 export function coverURL(imageId, size = 'cover_big_2x') {

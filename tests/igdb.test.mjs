@@ -223,3 +223,11 @@ test('runImport continues an unfinished run with the same start time and update 
   assert.match(seen[0], /id > 500 & updated_at > 1700000000/);
   assert.deepEqual(saves, [{ after_id: 0, since: 1765000000, run_started: null, finished: true }]);
 });
+
+test('placeholder numbers (99999 players, absurd hours) are treated as unknown', () => {
+  const mmo = { ...totk, game_modes: [{ slug: 'multiplayer' }], multiplayer_modes: [{ platform: SWITCH, onlinemax: 99999, offlinemax: 4 }] };
+  assert.equal(transformGame(mmo, PLATFORMS).game.players_max, 4);
+  const only = { ...mmo, multiplayer_modes: [{ platform: SWITCH, onlinemax: 99999 }] };
+  assert.equal(transformGame(only, PLATFORMS).game.players_max, null);
+  assert.deepEqual(toHours({ game_id: 1, normally: 3600 * 40000, completely: 3600 * 2000 }), { id: 1, hours_main: null, hours_complete: 2000 });
+});
