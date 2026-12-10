@@ -1,6 +1,7 @@
 // Ventana «Tu cuenta»: entrar con un código por correo, cerrar sesión y borrar la cuenta.
 // La biblioteca de Supabase (≈220 kB) solo se carga si abres la ventana o ya tenías sesión.
 import { createSync, supabaseApi } from './account.js';
+import { createCaptcha } from './turnstile.js';
 
 const LIB = 'vendor/supabase-2.120.0.js';
 const $ = id => document.getElementById(id);
@@ -19,6 +20,8 @@ function loadLib() {
 }
 
 const AUTH_ERRORS = [
+  [/captcha-load/, 'No se pudo cargar la comprobación antibots. Desactiva el bloqueador de anuncios para esta web o prueba en otro navegador.'],
+  [/captcha/i, 'La comprobación antibots ha fallado. Vuelve a probar.'],
   [/rate limit|too many|429|security purposes/i, 'Se han pedido demasiados correos. Espera un rato y vuelve a probar.'],
   [/expired|invalid|otp/i, 'Ese código no vale o ha caducado. Revisa el último correo o pide otro.'],
   [/signups? not allowed/i, 'Ahora mismo no se pueden crear cuentas nuevas.'],
@@ -26,7 +29,7 @@ const AUTH_ERRORS = [
 ];
 const explain = (err, fallback) => AUTH_ERRORS.find(([re]) => re.test(`${err?.message ?? ''} ${err?.code ?? ''} ${err?.status ?? ''}`))?.[1] ?? fallback;
 
-export function initAccount({ url, key, store, sound, onSynced = () => {}, open: openDlg, close: closeDlg }) {
+export function initAccount({ url, key, captchaKey = '', store, sound, onSynced = () => {}, open: openDlg, close: closeDlg }) {
   const dlg = $('acctDlg');
   const btn = $('userBtn');
   const forms = { email: $('acctEmail'), code: $('acctCode'), in: $('acctIn') };
@@ -34,6 +37,7 @@ export function initAccount({ url, key, store, sound, onSynced = () => {}, open:
   let client = null;
   let sync = null;
   let email = '';
+  const captcha = createCaptcha({ siteKey: url ? captchaKey : '', el: $('acctCaptcha') });
 
   const msg = (panel, text = '', error = false) => {
     const el = forms[panel].querySelector('[role="status"]');
@@ -113,6 +117,7 @@ export function initAccount({ url, key, store, sound, onSynced = () => {}, open:
     openDlg(dlg);
     sound.play('open');
     if (!sync) show(forms.code.hidden ? 'email' : 'code');
+    if (!sync) captcha.warm();
     if (url) getClient().catch(() => msg('email', explain({ message: 'network' }), true));
     else msg('email', 'Las cuentas no están disponibles en esta copia de la web.', true);
   });
@@ -132,7 +137,9 @@ export function initAccount({ url, key, store, sound, onSynced = () => {}, open:
     setBusy(forms.email, true);
     try {
       const c = await getClient();
+      const captchaToken = await captcha.token();
       const { error } = await c.auth.signInWithOtp({ email, options: {
+        ...(captchaToken ? { captchaToken } : {}),
         shouldCreateUser: true,
         emailRedirectTo: location.origin + location.pathname,
         data: { mayor_14: true, privacidad_aceptada: new Date().toISOString() },
@@ -146,7 +153,10 @@ export function initAccount({ url, key, store, sound, onSynced = () => {}, open:
       sound.play('tick');
     } catch (err) {
       msg('email', explain(err, 'No se pudo enviar el correo. Revisa la dirección y vuelve a probar.'), true);
-    } finally { setBusy(forms.email, false); }
+    } finally {
+      setBusy(forms.email, false);
+      captcha.reset(); // cada token vale una vez: se prepara otro para el siguiente envío
+    }
   });
 
   forms.code.addEventListener('submit', async e => {

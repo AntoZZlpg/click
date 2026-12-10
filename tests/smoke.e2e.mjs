@@ -745,6 +745,57 @@ test('account: sign in with an emailed code, lists join the account, changes are
   await ctx.close();
 });
 
+async function accountPage({ turnstile, key = 'clave-prueba' } = {}) {
+  const fake = fakeSupabase(100);
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  await serve(ctx, { supabase: fake.handler, turnstile });
+  await ctx.addInitScript(k => { localStorage.setItem('click.booted', 'true'); if (k) window.__CLICK_TURNSTILE__ = k; }, key);
+  const page = await ctx.newPage();
+  const asked = [];
+  page.on('request', r => { if (r.url().includes('challenges.cloudflare.com')) asked.push(r.url()); });
+  await page.goto(ORIGIN + '/#juegos');
+  await page.waitForSelector('.tile[data-id="5000"]');
+  await page.click('#userBtn');
+  await page.waitForSelector('#acctDlg[open] #acctEmail:not([hidden])');
+  await page.fill('#acctEmail input[type="email"]', 'ana@example.com');
+  await page.check('#acctAge');
+  await page.check('#acctPrivacy');
+  return { fake, ctx, page, asked };
+}
+
+test('account: sends the anti-bot token with the email request, a fresh one each time', async () => {
+  const { fake, ctx, page, asked } = await accountPage({ turnstile: 'ok' });
+  await page.click('#acctEmail button[type="submit"]');
+  await page.waitForSelector('#acctCode:not([hidden])');
+  const otps = () => fake.writes.filter(w => w.path === '/auth/v1/otp');
+  assert.equal(otps()[0].body.gotrue_meta_security.captcha_token, 'tok-1');
+  assert.ok(asked.some(u => u.includes('render=explicit')));
+  assert.equal((await page.evaluate(() => window.__tsOpts)).language, 'es');
+  await page.click('#acctBack');
+  await page.click('#acctEmail button[type="submit"]');
+  await page.waitForSelector('#acctCode:not([hidden])');
+  assert.equal(otps()[1].body.gotrue_meta_security.captcha_token, 'tok-2');
+  await ctx.close();
+});
+
+test('account: if the anti-bot check cannot load, it says why and the form still works', async () => {
+  const { fake, ctx, page } = await accountPage({ turnstile: 'fail' });
+  await page.click('#acctEmail button[type="submit"]');
+  await page.waitForFunction(() => /bloqueador de anuncios/.test(document.querySelector('#acctEmail [role="status"]').textContent));
+  assert.equal(fake.writes.filter(w => w.path === '/auth/v1/otp').length, 0);
+  assert.equal(await page.isDisabled('#acctEmail button[type="submit"]'), false);
+  await ctx.close();
+});
+
+test('account: without an anti-bot key nothing is loaded from Cloudflare', async () => {
+  const { fake, ctx, page, asked } = await accountPage({ key: '' });
+  await page.click('#acctEmail button[type="submit"]');
+  await page.waitForSelector('#acctCode:not([hidden])');
+  assert.equal(asked.length, 0);
+  assert.equal(fake.writes.find(w => w.path === '/auth/v1/otp').body.gotrue_meta_security?.captcha_token ?? null, null);
+  await ctx.close();
+});
+
 test('account: the link in the email brings you back signed in, and a stale link says so', async () => {
   const fake = fakeSupabase(100);
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });

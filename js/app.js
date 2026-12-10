@@ -1,6 +1,6 @@
 import { filterGames } from './search.js';
 import { createCatalog, coverSrc, artSrc } from './catalog.js';
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { SUPABASE_URL, SUPABASE_KEY, TURNSTILE_SITE_KEY } from './config.js';
 import { gameHash, gamePath } from './links.js';
 import { initAccount } from './account-ui.js';
 import { coverHTML, caseHTML, cardHTML, esc } from './cover.js';
@@ -733,6 +733,8 @@ export function startApp({ store, sound, catalog: given }) {
   // ---------- Cuenta: entrar con un código, listas y monedas en la nube ----------
   initAccount({
     url: SUPABASE_URL, key: SUPABASE_KEY, store, sound,
+    // __CLICK_TURNSTILE__ solo lo ponen las pruebas, para usar un Turnstile falso
+    captchaKey: window.__CLICK_TURNSTILE__ ?? TURNSTILE_SITE_KEY,
     open(d) {
       d.showModal();
       document.dispatchEvent(new Event('click:toplayer'));

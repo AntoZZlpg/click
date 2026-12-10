@@ -523,6 +523,7 @@ dialog { color: var(--ink); }
 /* ---------- Cuenta ---------- */
 .acct { width: min(460px, 94vw); }
 .acct__body form, .acct__body > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.acct__captcha:empty { display: none; }
 .acct__body [hidden] { display: none; }
 .acct__lead { margin: 0; color: var(--ink-2); max-width: 46ch; }
 .acct__lead b { color: var(--ink); overflow-wrap: anywhere; }
