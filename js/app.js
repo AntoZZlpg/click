@@ -1,6 +1,7 @@
 import { GAMES } from './data.js';
 import { filterGames, allGenres } from './search.js';
 import { coverHTML, caseHTML, esc } from './cover.js';
+import { initBackdrop } from './backdrop.js';
 import { COVERS } from './covers.js';
 import { runBoot } from './boot.js';
 import { initHome, pushRecent } from './home.js';
@@ -546,6 +547,23 @@ export function startApp({ store, sound }) {
     if (motionOn()) userTip.animate([{ opacity: 0, transform: 'translateY(-6px) scale(0.96)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
     clearTimeout(tipTimer);
     tipTimer = setTimeout(() => { userTip.hidden = true; }, 3600);
+  });
+
+  // ---------- Monedas: se ganan tocando los iconos del fondo ----------
+  const coinsEl = $('coins');
+  const showCoins = n => {
+    coinsEl.hidden = n <= 0;
+    $('coinsN').textContent = String(n);
+    coinsEl.title = `${n} ${n === 1 ? 'moneda' : 'monedas'}: toca los iconos del fondo para ganar más`;
+  };
+  showCoins(store.get('coins', 0));
+  initBackdrop({
+    store, sound,
+    onCoin(n) {
+      showCoins(n);
+      if (motionOn()) coinsEl.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25)', offset: 0.35 }, { transform: 'none' }], { duration: 360, easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)' });
+      if (n % 10 === 0) { burst(coinsEl, { colors: ['#FFC42E', '#FF4554', '#00C3E3'], count: 14 }); setTimeout(() => sound.play('fanfare'), 120); }
+    },
   });
 
   // ---------- Batería (sólo si el navegador la da) ----------

@@ -58,6 +58,8 @@ const SOUNDS = {
   open: () => tone(520, { type: 'sine', dur: 0.09, vol: 0.08, to: 880 }),
   close: () => tone(820, { type: 'sine', dur: 0.08, vol: 0.07, to: 480 }),
   pop: () => { tone(660, { type: 'triangle', dur: 0.05, vol: 0.1 }); tone(990, { type: 'triangle', at: 0.05, dur: 0.07, vol: 0.09 }); },
+  coin: () => { tone(1046.5, { type: 'triangle', dur: 0.05, vol: 0.08 }); tone(1568, { type: 'sine', at: 0.05, dur: 0.18, vol: 0.08 }); },
+  fanfare: () => [784, 988, 1175, 1568].forEach((f, i) => tone(f, { type: 'triangle', at: i * 0.07, dur: i === 3 ? 0.3 : 0.08, vol: 0.08 })),
   boot: () => [659.25, 880, 1174.66, 1318.5].forEach((f, i) => tone(f, { type: i === 3 ? 'sine' : 'triangle', at: i * 0.085, dur: i === 3 ? 0.45 : 0.12, vol: 0.09 })),
 };
 

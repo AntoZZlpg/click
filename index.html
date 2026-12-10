@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CLICK! — Buscador de juegos</title>
-<meta name="claude:search" content="Web de fans para buscar juegos de Switch y Switch 2. Abre con un menú de inicio al estilo de la consola: fila de juegos en su caja de plástico con el nombre encima, botones redondos de atajos, perfil y batería. Catálogo de cajas de juego con filtros por consola, género y jugadores. Guarda favoritos, marca los que tienes o has terminado y compara dos juegos cara a cara. Portadas reales de los 70 juegos y ficha en una ventana central a la que vuela la portada. Estética de menú de consola con mandos rojo y azul, arranque animado, entrada en cascada, casillas que saltan al hacer scroll, portadas que se inclinan en 3D, confeti de estrellas y cursor de mano de mando que vibra; botón para activar o reducir las animaciones.">
+<meta name="claude:search" content="Web de fans para buscar juegos de Switch y Switch 2. Abre con un menú de inicio al estilo de la consola: fila de juegos en su caja de plástico con el nombre encima, botones redondos de atajos, perfil y batería. Iconos de mando, estrellas y monedas flotan por el fondo y se pueden tocar para ganar monedas. Catálogo de cajas de juego con filtros por consola, género y jugadores. Guarda favoritos, marca los que tienes o has terminado y compara dos juegos cara a cara. Portadas reales de los 70 juegos y ficha en una ventana central a la que vuela la portada. Estética de menú de consola con mandos rojo y azul, arranque animado, entrada en cascada, casillas que saltan al hacer scroll, portadas que se inclinan en 3D, confeti de estrellas y cursor de mano de mando que vibra; botón para activar o reducir las animaciones.">
 <meta name="description" content="Web de fans para buscar juegos de Switch y Switch 2, guardar favoritos y comparar.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -72,7 +72,8 @@
       <button class="avatar" id="userBtn" type="button" aria-label="Perfil: Invitado" aria-describedby="userTip">
         <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="24" fill="var(--red)"/><circle cx="24" cy="19" r="8" fill="#fff"/><path d="M10 40c2.5-7.5 8-11 14-11s11.5 3.5 14 11" fill="#fff"/></svg>
       </button>
-      <span class="avatar__tip" id="userTip" role="status" hidden>Invitado. Pronto podrás crear tu cuenta y llevar tus juegos a cualquier dispositivo.</span>
+      <span class="avatar__tip" id="userTip" role="status" hidden>Invitado. Toca los iconos que flotan en el fondo para ganar monedas. Pronto podrás crear tu cuenta y llevar tus juegos a cualquier dispositivo.</span>
+      <span class="coins" id="coins" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#FFC42E"/><circle cx="12" cy="12" r="7.2" fill="none" stroke="#E09B00" stroke-width="1.4"/><rect x="10.6" y="7" width="2.8" height="10" rx="1.4" fill="#fff" opacity=".75"/></svg><b id="coinsN">0</b><span class="sr-only"> monedas</span></span>
       <a class="logo" href="#" id="homeLink" aria-label="CLICK!, volver al inicio">
         <span class="mark" aria-hidden="true"><i></i><i></i></span>
         <span class="logo__word">CLICK!</span>

@@ -400,3 +400,59 @@ test('games are shown as boxed game cases in the catalog, the home row and the d
   await page.waitForSelector('#sheet[open] .d-hero__card .gcase');
   await ctx.close();
 });
+
+test('icons float behind the page on home and catalog, without blocking clicks', async () => {
+  const { page, ctx, errors } = await open({ view: 'home' });
+  const n = await page.locator('.sky .sky__it').count();
+  assert.ok(n >= 8, `icons ${n}`);
+  assert.equal(await page.getAttribute('.sky', 'aria-hidden'), 'true');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.sky')).pointerEvents), 'none');
+  await page.goto(ORIGIN + '/#juegos');
+  await page.waitForSelector('.tile');
+  assert.ok(await page.locator('.sky .sky__it').count() >= 8);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('tapping a background icon in empty space collects a coin', async () => {
+  const { page, ctx } = await open({ view: 'home', reducedMotion: 'reduce' });
+  assert.equal(await page.isVisible('#coins'), false);
+  const pt = await page.evaluate(() => {
+    const busy = 'button, a, input, select, label, .tile, .gcase, .htile, .app-btn, .hints, .bar, .rail, .search, .tray, .vs';
+    for (const el of document.querySelectorAll('.sky__it')) {
+      const r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue;
+      const top = document.elementFromPoint(x, y);
+      if (top && !top.closest(busy)) return { x, y };
+    }
+    return null;
+  });
+  assert.ok(pt, 'an icon is visible in empty space');
+  await page.mouse.click(pt.x, pt.y);
+  await page.waitForSelector('#coins:not([hidden])');
+  assert.equal(await page.textContent('#coinsN'), '1');
+  assert.equal(await page.evaluate(() => localStorage.getItem('click.coins')), '1');
+  // Un clic en un juego no da monedas
+  await page.click('#homeRow .htile >> nth=0');
+  await page.waitForSelector('#sheet[open]');
+  assert.equal(await page.evaluate(() => localStorage.getItem('click.coins')), '1');
+  await ctx.close();
+});
+
+test('icons hidden behind the side controllers cannot be popped', async () => {
+  const { page, ctx } = await open({ view: 'home', reducedMotion: 'reduce' });
+  // Coloca un icono justo detrás del mando izquierdo y haz clic ahí
+  const pt = await page.evaluate(() => {
+    const el = document.querySelector('.sky__it');
+    const rail = document.querySelector('.rail--l').getBoundingClientRect();
+    el.style.left = `${rail.left + 10}px`;
+    el.style.setProperty('--y', '45vh');
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  });
+  await page.mouse.click(pt.x, pt.y);
+  await page.waitForTimeout(150);
+  assert.equal(await page.evaluate(() => localStorage.getItem('click.coins')), null);
+  await ctx.close();
+});
