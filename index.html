@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CLICK! — Buscador de juegos</title>
-<meta name="claude:search" content="Web de fans para buscar juegos de Switch y Switch 2. Abre con un menú de inicio al estilo de la consola: fila de juegos en su caja de plástico con el nombre encima, botones redondos de atajos, perfil y batería. Iconos de mando, estrellas y monedas flotan por el fondo y se pueden tocar para ganar monedas. Catálogo de cajas de juego con filtros por consola, género y jugadores. Guarda favoritos, marca los que tienes o has terminado y compara dos juegos cara a cara. Portadas reales de los 70 juegos y ficha en una ventana central a la que vuela la portada. Estética de menú de consola con mandos rojo y azul, arranque animado, entrada en cascada, casillas que saltan al hacer scroll, portadas que se inclinan en 3D, confeti de estrellas y cursor de mano de mando que vibra; botón para activar o reducir las animaciones.">
+<meta name="claude:search" content="Web de fans para buscar juegos de Switch y Switch 2. Abre con un menú de inicio al estilo de la consola: fila de juegos en su caja de plástico con el nombre encima, botones redondos de atajos, perfil y batería. Iconos de mando, estrellas y monedas flotan por el fondo y se pueden tocar para ganar monedas. Catálogo de cajas de juego con filtros por consola, género y jugadores. Guarda favoritos, marca los que tienes o has terminado y compara dos juegos cara a cara. Portadas reales de los 70 juegos y ficha en una ventana central, donde la caja se abre y deja ver el cartucho. Calendario de próximos lanzamientos de Switch 2 por meses, con cuenta atrás, destacados y estrella para los que esperas. Estética de menú de consola con mandos rojo y azul, arranque animado, entrada en cascada, casillas que saltan al hacer scroll, portadas que se inclinan en 3D, confeti de estrellas y cursor de mano de mando que vibra; botón para activar o reducir las animaciones.">
 <meta name="description" content="Web de fans para buscar juegos de Switch y Switch 2, guardar favoritos y comparar.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -107,7 +107,27 @@
         <li><button class="app-btn" type="button" data-app="done" aria-label="Terminados" style="--c:#2DB55D"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="app-btn__label" aria-hidden="true">Terminados</span></button></li>
         <li><button class="app-btn" type="button" data-app="compare" aria-label="Comparar" style="--c:#7A5CFA"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="7.5" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2.4"/><rect x="13.5" y="5" width="7.5" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2.4"/></svg><span class="app-btn__label" aria-hidden="true">Comparar</span></button></li>
         <li><button class="app-btn" type="button" data-app="random" aria-label="¿A qué juego?" style="--c:#E8432E"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="9" cy="9" r="1.6" fill="currentColor"/><circle cx="15" cy="15" r="1.6" fill="currentColor"/><circle cx="15" cy="9" r="1.6" fill="currentColor"/><circle cx="9" cy="15" r="1.6" fill="currentColor"/></svg><span class="app-btn__label" aria-hidden="true">¿A qué juego?</span></button></li>
+        <li><button class="app-btn" type="button" data-app="calendar" aria-label="Lanzamientos" style="--c:#F08A24"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><rect x="13" y="13" width="4" height="4" rx="1" fill="currentColor"/></svg><span class="app-btn__label" aria-hidden="true">Lanzamientos</span></button></li>
       </ul>
+    </section>
+
+    <section class="cal" id="calendar" aria-labelledby="calTitle">
+      <header class="cal__head">
+        <div>
+          <h1 class="cal__title" id="calTitle" tabindex="-1">Próximos lanzamientos</h1>
+          <p class="cal__sub">Juegos de Switch 2 que están por salir, con su cuenta atrás.</p>
+        </div>
+        <fieldset class="seg cal__filter">
+          <legend class="sr-only">Mostrar</legend>
+          <span class="seg__thumb" aria-hidden="true"></span>
+          <label><input type="radio" name="calf" value="all" data-calf="all" checked><span>Todos</span></label>
+          <label><input type="radio" name="calf" value="hot" data-calf="hot"><span>Destacados</span></label>
+          <label><input type="radio" name="calf" value="wish" data-calf="wish"><span>Los espero <span class="n">0</span></span></label>
+        </fieldset>
+      </header>
+      <div class="cal-next" id="calNext"></div>
+      <div class="cal__list" id="calList"></div>
+      <p class="cal__src"></p>
     </section>
 
     <main class="main">

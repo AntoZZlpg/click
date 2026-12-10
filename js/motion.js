@@ -45,9 +45,9 @@ export function enterHome({ delay = 260 } = {}) {
 
 // Cambio de vista: la que se va hace zoom y se desvanece, la nueva aparece (como al abrir algo en la consola).
 export async function switchView(prev, next, swap) {
-  const el = v => (v === 'home' ? document.getElementById('home') : document.querySelector('.main'));
+  const el = v => (v === 'home' ? document.getElementById('home') : v === 'calendar' ? document.getElementById('calendar') : document.querySelector('.main'));
   if (!motionOn()) { swap(); return; }
-  const into = next === 'catalog';
+  const into = next !== 'home';
   const out = el(prev).animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `scale(${into ? 1.06 : 0.96})` }], { duration: 170, easing: EASE.out, fill: 'forwards' });
   await out.finished.catch(() => {});
   swap();

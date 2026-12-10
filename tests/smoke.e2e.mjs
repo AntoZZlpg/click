@@ -325,7 +325,7 @@ test('home menu is the default view: row of games, shortcut buttons, catalog hid
   const n = await page.locator('#homeRow .htile').count();
   assert.equal(n, 13, '12 games + "Todos los juegos"');
   assert.equal(await page.locator('#homeRow .htile').last().getAttribute('data-id'), 'all');
-  assert.equal(await page.locator('#homeApps .app-btn').count(), 6);
+  assert.equal(await page.locator('#homeApps .app-btn').count(), 7);
   const first = await page.evaluate(homeSel);
   assert.ok(first, 'first tile selected');
   assert.ok((await page.textContent('#homeTitle')).trim().length > 0, 'title of the selected game shown');
@@ -473,5 +473,40 @@ test('the case in the detail window opens to show the game card', async () => {
   await page.waitForSelector('.box:not(.is-open)');
   assert.equal(await btn.getAttribute('aria-pressed'), 'false');
   assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('release calendar: opens from home, lists upcoming games by month, B goes back', async () => {
+  const { page, ctx, errors } = await open({ view: 'home' });
+  await page.click('#homeApps [data-app="calendar"]');
+  await page.waitForSelector('#calendar:visible');
+  assert.match(page.url(), /#lanzamientos$/);
+  assert.ok(await page.locator('.cal__month').count() >= 1);
+  assert.ok(await page.locator('.rel').count() >= 10);
+  // El día de la semana va entero: «mar» bajo «Diciembre» se leería como marzo.
+  const days = await page.locator('time.rel__date span').allTextContents();
+  assert.ok(days.length >= 10);
+  for (const d of days) assert.match(d, /^(lunes|martes|miércoles|jueves|viernes|sábado|domingo|sin día)$/);
+  assert.ok(await page.isVisible('#calNext .gcase'), 'next release shows its case');
+  // Lo espero
+  const wish = page.locator('.rel [data-wish] >> nth=0');
+  const id = await wish.getAttribute('data-wish');
+  await wish.click();
+  assert.equal(await wish.getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(JSON.parse(await page.evaluate(() => localStorage.getItem('click.wish'))), [id]);
+  await page.click('.cal [data-calf="wish"]', { force: true });
+  assert.equal(await page.locator('.rel').count(), 1);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#home:visible');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('release calendar loads directly from its address', async () => {
+  const { page, ctx } = await open({ view: 'home' });
+  await page.goto(ORIGIN + '/#lanzamientos');
+  await page.waitForSelector('#calendar:visible');
+  assert.equal(await page.isVisible('#home'), false);
+  assert.equal(await page.isVisible('.main'), false);
   await ctx.close();
 });
