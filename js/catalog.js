@@ -1,5 +1,6 @@
 // El catálogo de juegos: lo pide a Supabase (todo Switch y Switch 2, importado de IGDB)
 // y, si no hay conexión, usa los 70 juegos que vienen con la web.
+import { LEGACY } from './legacy.js';
 import { GAMES } from './data.js';
 import { filterGames, allGenres } from './search.js';
 
@@ -50,7 +51,7 @@ export function coverSrc(id, size = 'sm') {
 }
 export const artSrc = id => IMG('1080p', id);
 
-const localGame = g => ({ ...g, slug: g.id, platforms: [g.platform], cover: null, art: null, date: null });
+const localGame = g => ({ ...g, id: LEGACY[g.id] ?? g.id, slug: g.id, platforms: [g.platform], cover: null, art: null, date: null });
 const LOCAL = GAMES.map(localGame);
 
 export function createCatalog({ url, key, fetch = globalThis.fetch?.bind(globalThis), onMode = () => {}, today = () => new Date().toISOString().slice(0, 10), random = Math.random } = {}) {

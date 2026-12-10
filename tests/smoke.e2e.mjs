@@ -455,6 +455,9 @@ test('icons hidden behind the side controllers cannot be popped', async () => {
     const rail = document.querySelector('.rail--l').getBoundingClientRect();
     el.style.left = `${rail.left + 10}px`;
     el.style.setProperty('--y', '45vh');
+    // Cada icono tiene tamaño y desvío al azar: se centra sobre el mando para que quede detrás de verdad
+    const r0 = el.getBoundingClientRect();
+    el.style.left = `${rail.left + 10 + (rail.left + rail.width / 2) - (r0.left + r0.width / 2)}px`;
     const r = el.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   });

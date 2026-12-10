@@ -45,6 +45,16 @@ export function createStore(storage = defaultStorage()) {
     },
     removeCompare: id => write('compare', arr('compare').filter(x => x !== id)),
     clearCompare: () => write('compare', []),
+    // Los juegos pasaron de nombres propios ('botw') a los números del catálogo: se cambian una sola vez
+    renameIds(map) {
+      if (read('ids', 1) >= 2) return false;
+      for (const key of ['fav', 'own', 'done', 'recent', 'compare']) {
+        const cur = arr(key);
+        if (cur.length) write(key, [...new Set(cur.map(id => map[id] ?? id))]);
+      }
+      write('ids', 2);
+      return true;
+    },
     get: (key, fallback) => read(key, fallback),
     set: (key, val) => write(key, val),
   };

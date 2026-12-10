@@ -1,6 +1,6 @@
 // Portadas: la carátula real cuando la hay; si no, una portada diseñada
 // con el color del juego, un motivo geométrico y tipografía.
-import { COVERS } from './covers.js';
+import { localCover } from './legacy.js';
 import { coverSrc } from './catalog.js';
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -30,7 +30,9 @@ const MOTIFS = {
 
 export function coverHTML(game, size = 'sm') {
   // Carátula: la foto que viene con la web o, si no, la de IGDB a la resolución justa
-  const photo = COVERS[game.id] ? { src: COVERS[game.id].file, srcset: '' } : game.cover ? coverSrc(game.cover, size) : null;
+  // Primero la de IGDB; sin conexión, la guardada en la web
+  const stored = localCover(game.id);
+  const photo = game.cover ? coverSrc(game.cover, size) : stored ? { src: stored.file, srcset: '' } : null;
   if (photo) {
     return `<div class="cover cover--${size} cover--photo" style="--c:${game.color}" aria-hidden="true">
   <img class="cover__img" src="${photo.src}"${photo.srcset ? ` srcset="${photo.srcset}"` : ''} alt="" loading="lazy" decoding="async" draggable="false">

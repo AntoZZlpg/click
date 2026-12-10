@@ -63,3 +63,23 @@ test('get/set round-trip with default', () => {
   s.set('booted', true);
   assert.equal(s.get('booted', false), true);
 });
+
+test('renameIds moves old game ids to new ones in every list, once', () => {
+  const mem = new Map([
+    ['click.fav', JSON.stringify(['botw', 'x', '7346'])],
+    ['click.own', JSON.stringify(['odyssey'])],
+    ['click.recent', JSON.stringify(['botw', 'odyssey'])],
+    ['click.compare', JSON.stringify(['odyssey', 'botw'])],
+  ]);
+  const storage = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+  const store = createStore(storage);
+  const map = { botw: '7346', odyssey: '26758' };
+  assert.equal(store.renameIds(map), true);
+  assert.deepEqual(store.list('fav'), ['7346', 'x']);
+  assert.deepEqual(store.list('own'), ['26758']);
+  assert.deepEqual(store.list('done'), []);
+  assert.deepEqual(store.get('recent'), ['7346', '26758']);
+  assert.deepEqual(store.compare(), ['26758', '7346']);
+  // Lo recuerda: la segunda vez no toca nada
+  assert.equal(createStore(storage).renameIds(map), false);
+});

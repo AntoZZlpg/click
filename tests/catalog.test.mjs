@@ -131,8 +131,11 @@ test('without connection it falls back to the games bundled with the site', asyn
   // Ya no vuelve a intentarlo con cada petición
   await cat.page({});
   assert.equal(fetch.calls.length, 1);
-  const g = await cat.get('botw');
+  // Sin conexión los juegos llevan el mismo número que en el catálogo, así las listas sirven en los dos casos
+  const g = await cat.get('7346');
   assert.equal(g.title, 'The Legend of Zelda: Breath of the Wild');
+  assert.equal(await cat.get('botw'), null);
+  assert.ok((await cat.page({})).games.every(x => /^\d+$/.test(x.id)));
   assert.deepEqual((await cat.genres()).includes('Aventura'), true);
 });
 

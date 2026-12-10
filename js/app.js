@@ -4,7 +4,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { coverHTML, caseHTML, cardHTML, esc } from './cover.js';
 import { initBackdrop } from './backdrop.js';
 import { initCalendar } from './calendar.js';
-import { COVERS } from './covers.js';
+import { LEGACY, localCover } from './legacy.js';
 import { runBoot } from './boot.js';
 import { initHome, pushRecent } from './home.js';
 import { motionOn, enterPage, enterTiles, initTilt, moveInk, moveThumb, countUp, enterSheet, openCase, swapCard, closeWindow, switchView, burst, bump, pop, rise, win, themeReveal } from './motion.js';
@@ -33,6 +33,7 @@ const num = n => n.toLocaleString('es-ES');
 const platformText = g => (g.platforms?.length > 1 ? 'Switch y Switch 2' : g.platform === 'Switch 2' ? 'Switch 2' : 'Switch (también funciona en Switch 2)');
 
 export function startApp({ store, sound, catalog: given }) {
+  store.renameIds(LEGACY); // listas guardadas antes del catálogo completo
   const catalog = given ?? createCatalog({ url: SUPABASE_URL, key: SUPABASE_KEY, onMode: () => { $('offlineNote').hidden = false; } });
   const state = { q: '', platform: '', genre: '', players: 0, sort: 'popular', tab: 'all' };
   let current = [];      // juegos ya cargados en la rejilla
@@ -231,9 +232,9 @@ export function startApp({ store, sound, catalog: given }) {
 
   const artImg = id => `<img src="${artSrc(id, '720p')}" srcset="${artSrc(id, '720p')} 1x, ${artSrc(id, '1080p')} 2x" alt="">`;
   function artHTML(g) {
-    if (COVERS[g.id]) return `<img src="${COVERS[g.id].file}" alt="">`;
     if (g.art) return artImg(g.art);
     if (g.cover) { const c = coverSrc(g.cover, 'md'); return `<img src="${c.src}" srcset="${c.srcset}" alt="">`; }
+    if (localCover(g.id)) return `<img src="${localCover(g.id).file}" alt="">`;
     return coverHTML(g, 'md');
   }
   const stat = (v, label, fmt) => (v == null
@@ -284,7 +285,7 @@ export function startApp({ store, sound, catalog: given }) {
       const p = body.querySelector('.d-blurb');
       p.classList.remove('is-loading');
       p.textContent = full?.blurb || 'Todavía no hay descripción de este juego.';
-      if (full?.art && !COVERS[id]) {
+      if (full?.art && full.art !== g.art) {
         const img = new Image();
         img.onload = () => { if (openId === id) body.querySelector('.d-art').innerHTML = artImg(full.art); };
         img.src = artSrc(full.art, '720p');
