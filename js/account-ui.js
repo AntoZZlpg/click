@@ -1,4 +1,5 @@
-// Ventana «Tu cuenta»: entrar con un código por correo, cerrar sesión y borrar la cuenta.
+// Ventana «Tu cuenta»: entrar con un código por correo (y, si está activada, el de la app
+// de autenticación), verificación en dos pasos, cerrar sesión y borrar la cuenta.
 // La biblioteca de Supabase (≈220 kB) solo se carga si abres la ventana o ya tenías sesión.
 import { createSync, supabaseApi } from './account.js';
 import { createCaptcha } from './turnstile.js';
@@ -22,6 +23,8 @@ function loadLib() {
 const AUTH_ERRORS = [
   [/captcha-load/, 'No se pudo cargar la comprobación antibots. Desactiva el bloqueador de anuncios para esta web o prueba en otro navegador.'],
   [/captcha/i, 'La comprobación antibots ha fallado. Vuelve a probar.'],
+  [/mfa_verification_failed|totp/i, 'Ese código no vale. Mira la app y escribe el que sale ahora.'],
+  [/aal2|insufficient_aal/i, 'Para esto tienes que haber entrado con el código de la app. Cierra sesión y vuelve a entrar.'],
   [/rate limit|too many|429|security purposes/i, 'Se han pedido demasiados correos. Espera un rato y vuelve a probar.'],
   [/expired|invalid|otp/i, 'Ese código no vale o ha caducado. Revisa el último correo o pide otro.'],
   [/signups? not allowed/i, 'Ahora mismo no se pueden crear cuentas nuevas.'],
@@ -32,18 +35,22 @@ const explain = (err, fallback) => AUTH_ERRORS.find(([re]) => re.test(`${err?.me
 export function initAccount({ url, key, captchaKey = '', store, sound, onSynced = () => {}, open: openDlg, close: closeDlg }) {
   const dlg = $('acctDlg');
   const btn = $('userBtn');
-  const forms = { email: $('acctEmail'), code: $('acctCode'), in: $('acctIn') };
+  const forms = { email: $('acctEmail'), code: $('acctCode'), mfa: $('acctMfa'), in: $('acctIn') };
   const storageKey = url ? `sb-${new URL(url).hostname.split('.')[0]}-auth-token` : '';
   let client = null;
   let sync = null;
   let email = '';
+  let pendingMfa = false; // entró con el correo pero falta el código de la app
+  let checking = null;
+  let enrolling = null;   // factor que se está activando
   const captcha = createCaptcha({ siteKey: url ? captchaKey : '', el: $('acctCaptcha') });
 
-  const msg = (panel, text = '', error = false) => {
-    const el = forms[panel].querySelector('[role="status"]');
+  const say = (box, text = '', error = false) => {
+    const el = box.querySelector(':scope > [role="status"]');
     el.textContent = text;
     el.classList.toggle('is-error', error);
   };
+  const msg = (panel, text, error) => say(forms[panel], text, error);
   function show(panel) {
     for (const [k, el] of Object.entries(forms)) el.hidden = k !== panel;
     const first = forms[panel].querySelector('input, button');
@@ -61,17 +68,57 @@ export function initAccount({ url, key, captchaKey = '', store, sound, onSynced 
     client = lib.createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce', storageKey } });
     client.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT') signedOut();
-      else if (session?.user && !sync) signedIn(session.user);
+      // Fuera del aviso: dentro no se puede volver a llamar a la API de cuentas
+      else if (session?.user && !sync) setTimeout(() => afterLogin(session.user), 0);
     });
     return client;
   }
 
+  /** Tras el correo: si la cuenta tiene verificación en dos pasos y falta, pide el código de la app. */
+  function afterLogin(user) {
+    if (sync) return Promise.resolve(true);
+    checking ??= (async () => {
+      try {
+        const { data } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
+        if (data?.nextLevel === 'aal2' && data.currentLevel !== 'aal2') {
+          pendingMfa = true;
+          btn.setAttribute('aria-label', 'Tu cuenta: falta el código de la app');
+          show('mfa');
+          return false;
+        }
+        await signedIn(user);
+        return true;
+      } finally { checking = null; }
+    })();
+    return checking;
+  }
+
+  async function refreshMfa() {
+    const state = $('acctMfaState');
+    try {
+      const { data, error } = await client.auth.mfa.listFactors();
+      if (error) throw error;
+      const on = data.totp.length > 0;
+      state.textContent = on ? 'Activada: al entrar te pedimos también el código de tu app.' : 'Desactivada.';
+      $('acctMfaOffer').hidden = on || !!enrolling;
+      $('acctMfaOffBox').hidden = !on;
+      return data;
+    } catch (err) {
+      console.warn(err);
+      state.textContent = 'No se pudo comprobar ahora.';
+      return null;
+    }
+  }
+
   async function signedIn(user) {
+    if (sync) return;
+    pendingMfa = false;
     btn.classList.add('is-in');
     btn.setAttribute('aria-label', `Tu cuenta: ${user.email}`);
     $('acctWho').textContent = user.email;
     show('in');
     sync = createSync({ store, api: supabaseApi(client, user.id) });
+    refreshMfa();
     try {
       await sync.start();
       onSynced();
@@ -82,6 +129,9 @@ export function initAccount({ url, key, captchaKey = '', store, sound, onSynced 
   }
   function signedOut() {
     sync?.stop(); sync = null;
+    pendingMfa = false;
+    enrolling = null;
+    $('acctEnroll').hidden = true;
     btn.classList.remove('is-in');
     btn.setAttribute('aria-label', 'Tu cuenta: sin entrar');
     show('email');
@@ -104,10 +154,10 @@ export function initAccount({ url, key, captchaKey = '', store, sound, onSynced 
     let had = false;
     try { had = !!localStorage.getItem(storageKey); } catch { /* sin almacenamiento */ }
     if (had || fromLink) {
-      getClient().then(c => c.auth.getSession()).then(({ data }) => {
+      getClient().then(c => c.auth.getSession()).then(async ({ data }) => {
         if (!fromLink) return;
         cleanUrl();
-        if (data?.session) { openDlg(dlg); show('in'); sound.play('fanfare'); }
+        if (data?.session) { openDlg(dlg); if (await afterLogin(data.session.user)) sound.play('fanfare'); }
         else { openDlg(dlg); show('email'); msg('email', 'Ese enlace ya no vale o ha caducado. Pide otro correo.', true); }
       }).catch(err => console.warn(err));
     }
@@ -116,8 +166,8 @@ export function initAccount({ url, key, captchaKey = '', store, sound, onSynced 
   btn.addEventListener('click', () => {
     openDlg(dlg);
     sound.play('open');
-    if (!sync) show(forms.code.hidden ? 'email' : 'code');
-    if (!sync) captcha.warm();
+    if (!sync) show(pendingMfa ? 'mfa' : forms.code.hidden ? 'email' : 'code');
+    if (!sync && !pendingMfa) captcha.warm();
     if (url) getClient().catch(() => msg('email', explain({ message: 'network' }), true));
     else msg('email', 'Las cuentas no están disponibles en esta copia de la web.', true);
   });
@@ -170,19 +220,124 @@ export function initAccount({ url, key, captchaKey = '', store, sound, onSynced 
       const { data, error } = await c.auth.verifyOtp({ email, token, type: 'email' });
       if (error) throw error;
       msg('code');
-      if (!sync && data.user) await signedIn(data.user);
-      sound.play('fanfare');
+      const full = data.user ? await afterLogin(data.user) : false;
+      sound.play(full ? 'fanfare' : 'tick');
     } catch (err) {
       msg('code', explain(err, 'No se pudo entrar. Vuelve a probar.'), true);
     } finally { setBusy(forms.code, false); }
   });
   $('acctBack').addEventListener('click', () => { msg('email'); show('email'); });
 
+  // Segundo paso al entrar: el código de la app
+  forms.mfa.addEventListener('submit', async e => {
+    e.preventDefault();
+    const code = forms.mfa.elements.code.value.replace(/\D/g, '');
+    if (code.length !== 6) return msg('mfa', 'El código de la app tiene 6 cifras.', true);
+    msg('mfa', 'Comprobando…');
+    setBusy(forms.mfa, true);
+    try {
+      const c = await getClient();
+      const { data: list, error: listError } = await c.auth.mfa.listFactors();
+      if (listError) throw listError;
+      const factor = list.totp[0];
+      if (!factor) throw new Error('No hay ninguna app de autenticación activada');
+      const { error } = await c.auth.mfa.challengeAndVerify({ factorId: factor.id, code });
+      if (error) throw error;
+      msg('mfa');
+      forms.mfa.reset();
+      const { data: { session } } = await c.auth.getSession();
+      if (session?.user) await signedIn(session.user);
+      sound.play('fanfare');
+    } catch (err) {
+      msg('mfa', explain(err, 'No se pudo comprobar el código. Vuelve a probar.'), true);
+    } finally { setBusy(forms.mfa, false); }
+  });
+  $('acctMfaCancel').addEventListener('click', async () => {
+    await client?.auth.signOut({ scope: 'local' }).catch(() => {});
+    signedOut();
+    msg('email');
+  });
+
+  // Activar la verificación en dos pasos: QR para la app y un código para confirmar
+  const enrollForm = $('acctEnrollForm');
+  $('acctMfaOn').addEventListener('click', async () => {
+    const b = $('acctMfaOn');
+    b.disabled = true;
+    msg('in');
+    try {
+      // Un intento anterior a medias deja un factor sin verificar: se quita antes de empezar
+      const { data: list } = await client.auth.mfa.listFactors();
+      for (const f of list?.all ?? []) if (f.status !== 'verified') await client.auth.mfa.unenroll({ factorId: f.id });
+      const { data, error } = await client.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'CLICK!' });
+      if (error) throw error;
+      enrolling = data.id;
+      $('acctQr').src = data.totp.qr_code;
+      $('acctSecret').textContent = data.totp.secret;
+      enrollForm.reset();
+      say(enrollForm);
+      $('acctMfaOffer').hidden = true;
+      $('acctEnroll').hidden = false;
+      enrollForm.elements.code.focus();
+    } catch (err) {
+      msg('in', explain(err, 'No se pudo empezar a activarla. Vuelve a probar.'), true);
+    } finally { b.disabled = false; }
+  });
+  enrollForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    const code = enrollForm.elements.code.value.replace(/\D/g, '');
+    if (code.length !== 6) return say(enrollForm, 'El código de la app tiene 6 cifras.', true);
+    say(enrollForm, 'Comprobando…');
+    setBusy(enrollForm, true);
+    try {
+      const { error } = await client.auth.mfa.challengeAndVerify({ factorId: enrolling, code });
+      if (error) throw error;
+      enrolling = null;
+      $('acctEnroll').hidden = true;
+      await refreshMfa();
+      msg('in', 'Verificación en dos pasos activada. La próxima vez que entres te pediremos el código de la app.');
+      sound.play('fanfare');
+    } catch (err) {
+      say(enrollForm, explain(err, 'No se pudo activar. Vuelve a probar.'), true);
+    } finally { setBusy(enrollForm, false); }
+  });
+  $('acctEnrollCancel').addEventListener('click', async () => {
+    const id = enrolling;
+    enrolling = null;
+    $('acctEnroll').hidden = true;
+    if (id) await client.auth.mfa.unenroll({ factorId: id }).catch(() => {});
+    refreshMfa();
+  });
+  $('acctMfaOff').addEventListener('click', async () => {
+    const b = $('acctMfaOff');
+    b.disabled = true;
+    try {
+      const { data, error } = await client.auth.mfa.listFactors();
+      if (error) throw error;
+      for (const f of data.totp) {
+        const { error: offError } = await client.auth.mfa.unenroll({ factorId: f.id });
+        if (offError) throw offError;
+      }
+      $('acctMfaOffBox').open = false;
+      await refreshMfa();
+      msg('in', 'Verificación en dos pasos desactivada.');
+    } catch (err) {
+      msg('in', explain(err, 'No se pudo desactivar. Vuelve a probar.'), true);
+    } finally { b.disabled = false; }
+  });
+
   $('acctOut').addEventListener('click', async () => {
     await sync?.flush();
     await client?.auth.signOut();
     signedOut();
     msg('email', 'Has cerrado sesión. Tus listas siguen en este dispositivo.');
+  });
+
+  $('acctOutAll').addEventListener('click', async () => {
+    await sync?.flush();
+    const { error } = await client.auth.signOut({ scope: 'global' });
+    if (error) return msg('in', explain(error, 'No se pudo cerrar la sesión en todos los dispositivos. Vuelve a probar.'), true);
+    signedOut();
+    msg('email', 'Has cerrado sesión en todos tus dispositivos. Tus listas siguen en este dispositivo.');
   });
 
   $('acctDel').addEventListener('click', async () => {
@@ -194,7 +349,7 @@ export function initAccount({ url, key, captchaKey = '', store, sound, onSynced 
       sync?.stop(); sync = null;
       await client.auth.signOut({ scope: 'local' }).catch(() => {});
       signedOut();
-      forms.in.querySelector('details').open = false;
+      $('acctDelBox').open = false;
       msg('email', 'Tu cuenta se ha borrado. Tus listas siguen en este dispositivo.');
     } catch (err) {
       msg('in', explain(err, 'No se pudo borrar la cuenta. Vuelve a probar en un momento.'), true);

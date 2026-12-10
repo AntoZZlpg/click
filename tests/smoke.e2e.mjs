@@ -590,7 +590,7 @@ function fakeSupabase(n = 100) {
     genres: ['Aventura'], developer: i % 6 ? 'Estudio Falso' : null, popularity: n - i,
   }));
   const asked = [], writes = [];
-  const account = { rows: [{ game_id: 5001, fav: true, own: false, done: false }], coins: 7 };
+  const account = { rows: [{ game_id: 5001, fav: true, own: false, done: false }], coins: 7, factors: [], aal: 'aal1', email: '' };
   const handler = async route => {
     const u = new URL(route.request().url());
     const p = u.searchParams;
@@ -612,12 +612,34 @@ function fakeSupabase(n = 100) {
     } else if (u.pathname === '/auth/v1/verify' && body?.token !== '123456') {
       return route.fulfill({ status: 403, headers: cors, contentType: 'application/json', body: JSON.stringify({ code: 403, error_code: 'otp_expired', msg: 'Token has expired or is invalid' }) });
     }
-    if (u.pathname === '/auth/v1/verify' || u.pathname === '/auth/v1/token') {
+    const user = () => ({ id: '00000000-0000-4000-8000-000000000001', aud: 'authenticated', role: 'authenticated', email: account.email, app_metadata: {}, user_metadata: {}, factors: account.factors, created_at: '2026-12-01T00:00:00Z' });
+    const session = () => {
       const now = Math.floor(Date.now() / 1000);
       const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
-      const user = { id: '00000000-0000-4000-8000-000000000001', aud: 'authenticated', role: 'authenticated', email: body.email, app_metadata: {}, user_metadata: {}, created_at: new Date().toISOString() };
-      const access_token = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: user.id, exp: now + 3600, iat: now, role: 'authenticated', email: body.email, aud: 'authenticated', session_id: 's1' })}.firma`;
-      return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ access_token, token_type: 'bearer', expires_in: 3600, expires_at: now + 3600, refresh_token: 'r1', user }) });
+      const amr = [{ method: 'otp', timestamp: now }, ...(account.aal === 'aal2' ? [{ method: 'totp', timestamp: now }] : [])];
+      const access_token = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: user().id, exp: now + 3600, iat: now, role: 'authenticated', email: account.email, aud: 'authenticated', session_id: 's1', aal: account.aal, amr })}.ZmlybWE`;
+      return { access_token, token_type: 'bearer', expires_in: 3600, expires_at: now + 3600, refresh_token: 'r1', user: user() };
+    };
+    const ok = obj => route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify(obj) });
+    if (u.pathname === '/auth/v1/verify' || u.pathname === '/auth/v1/token') {
+      account.email = body.email;
+      account.aal = 'aal1';
+      return ok(session());
+    }
+    // Verificación en dos pasos (TOTP): el código bueno es 654321
+    if (u.pathname === '/auth/v1/user') return ok(user());
+    if (u.pathname === '/auth/v1/factors' && req.method() === 'POST') {
+      account.factors.push({ id: 'f1', factor_type: 'totp', friendly_name: body.friendly_name, status: 'unverified' });
+      return ok({ id: 'f1', type: 'totp', friendly_name: body.friendly_name, totp: { qr_code: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>', secret: 'ABCDEF', uri: 'otpauth://totp/CLICK' } });
+    }
+    const fac = u.pathname.match(/^\/auth\/v1\/factors\/([^/]+)(?:\/(challenge|verify))?$/);
+    if (fac && req.method() === 'DELETE') { account.factors = account.factors.filter(f => f.id !== fac[1]); return ok({ id: fac[1] }); }
+    if (fac?.[2] === 'challenge') return ok({ id: 'c1', type: 'totp', expires_at: Math.floor(Date.now() / 1000) + 300 });
+    if (fac?.[2] === 'verify') {
+      if (body?.code !== '654321') return route.fulfill({ status: 422, headers: cors, contentType: 'application/json', body: JSON.stringify({ code: 422, error_code: 'mfa_verification_failed', msg: 'Invalid TOTP code entered' }) });
+      account.factors = account.factors.map(f => (f.id === fac[1] ? { ...f, status: 'verified' } : f));
+      account.aal = 'aal2';
+      return ok(session());
     }
     if (u.pathname === '/auth/v1/logout') return route.fulfill({ status: 204, headers: cors });
     if (u.pathname.startsWith('/auth/v1/')) return route.fulfill({ status: 404, headers: cors, contentType: 'application/json', body: '{}' });
@@ -638,7 +660,7 @@ function fakeSupabase(n = 100) {
     const off = Number(p.get('offset') ?? 0), lim = Number(p.get('limit') ?? list.length);
     return json(list.slice(off, off + lim), list.length, off);
   };
-  return { handler, asked, writes };
+  return { handler, asked, writes, account };
 }
 
 test('with the full catalog online: pages of 48, missing data shown as a dash, detail text loads afterwards', async () => {
@@ -735,7 +757,7 @@ test('account: sign in with an emailed code, lists join the account, changes are
   // Borrar la cuenta: pide confirmación y deja las listas en este aparato
   await page.click('#userBtn');
   await page.waitForSelector('#acctIn:not([hidden])');
-  await page.click('#acctIn summary');
+  await page.click('#acctDelBox summary');
   await page.click('#acctDel');
   await page.waitForSelector('#acctEmail:not([hidden])');
   assert.ok(fake.writes.some(w => w.path === '/rest/v1/rpc/delete_my_account'));
@@ -793,6 +815,90 @@ test('account: without an anti-bot key nothing is loaded from Cloudflare', async
   await page.waitForSelector('#acctCode:not([hidden])');
   assert.equal(asked.length, 0);
   assert.equal(fake.writes.find(w => w.path === '/auth/v1/otp').body.gotrue_meta_security?.captcha_token ?? null, null);
+  await ctx.close();
+});
+
+async function signedInPage({ factors = [] } = {}) {
+  const fake = fakeSupabase(100);
+  fake.account.factors = factors;
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  await serve(ctx, { supabase: fake.handler });
+  await ctx.addInitScript(() => localStorage.setItem('click.booted', 'true'));
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto(ORIGIN + '/#juegos');
+  await page.waitForSelector('.tile[data-id="5000"]');
+  await page.click('#userBtn');
+  await page.fill('#acctEmail input[type="email"]', 'ana@example.com');
+  await page.check('#acctAge');
+  await page.check('#acctPrivacy');
+  await page.click('#acctEmail button[type="submit"]');
+  await page.waitForSelector('#acctCode:not([hidden])');
+  await page.fill('#acctCode input', '123456');
+  await page.click('#acctCode button[type="submit"]');
+  return { fake, ctx, page, errors };
+}
+const VERIFIED = [{ id: 'f1', factor_type: 'totp', friendly_name: 'CLICK!', status: 'verified' }];
+
+test('account: turn on two-step verification with an authenticator app', async () => {
+  const { fake, ctx, page, errors } = await signedInPage();
+  await page.waitForSelector('#acctIn:not([hidden])');
+  assert.match(await page.textContent('#acctMfaState'), /desactivada/i);
+  assert.match(await page.textContent('#acctIn'), /pierdes el móvil/);
+  await page.click('#acctMfaOn');
+  await page.waitForSelector('#acctEnroll:not([hidden])');
+  assert.match(await page.getAttribute('#acctQr', 'src'), /^data:image\/svg\+xml/);
+  assert.equal(await page.textContent('#acctSecret'), 'ABCDEF');
+  await page.fill('#acctEnrollForm input', '111111');
+  await page.click('#acctEnrollForm button[type="submit"]');
+  await page.waitForFunction(() => /no vale/.test(document.querySelector('#acctEnrollForm [role="status"]').textContent));
+  await page.fill('#acctEnrollForm input', '654321');
+  await page.click('#acctEnrollForm button[type="submit"]');
+  await page.waitForFunction(() => /activada/i.test(document.querySelector('#acctMfaState').textContent) && !/desactivada/i.test(document.querySelector('#acctMfaState').textContent));
+  assert.equal(await page.isVisible('#acctEnroll'), false);
+  assert.equal(fake.account.factors[0].status, 'verified');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('account: with two-step verification on, the app code is asked after the email code, also after reloading', async () => {
+  const { fake, ctx, page, errors } = await signedInPage({ factors: VERIFIED });
+  await page.waitForSelector('#acctMfa:not([hidden])');
+  assert.equal(await page.isVisible('#acctIn'), false);
+  assert.equal(fake.asked.some(a => a.startsWith('/rest/v1/user_games')), false, 'lists wait for the second step');
+  // Cierra a medias y vuelve: se pide otra vez el código de la app
+  await page.reload();
+  await page.waitForSelector('.tile[data-id="5000"]');
+  await page.click('#userBtn');
+  await page.waitForSelector('#acctDlg[open] #acctMfa:not([hidden])');
+  await page.fill('#acctMfa input', '222222');
+  await page.click('#acctMfa button[type="submit"]');
+  await page.waitForFunction(() => /no vale/.test(document.querySelector('#acctMfa [role="status"]').textContent));
+  await page.fill('#acctMfa input', '654321');
+  await page.click('#acctMfa button[type="submit"]');
+  await page.waitForSelector('#acctIn:not([hidden])');
+  await page.waitForFunction(() => /activada/i.test(document.querySelector('#acctMfaState').textContent));
+  assert.ok(fake.asked.some(a => a.startsWith('/rest/v1/user_games')), 'lists load after the second step');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('account: turn two-step verification off, and sign out on every device', async () => {
+  const { fake, ctx, page, errors } = await signedInPage({ factors: VERIFIED });
+  await page.waitForSelector('#acctMfa:not([hidden])');
+  await page.fill('#acctMfa input', '654321');
+  await page.click('#acctMfa button[type="submit"]');
+  await page.waitForSelector('#acctIn:not([hidden])');
+  await page.click('#acctMfaOffBox summary');
+  await page.click('#acctMfaOff');
+  await page.waitForFunction(() => /desactivada/i.test(document.querySelector('#acctMfaState').textContent));
+  assert.ok(fake.writes.some(w => w.method === 'DELETE' && w.path === '/auth/v1/factors/f1'));
+  await page.click('#acctOutAll');
+  await page.waitForSelector('#acctEmail:not([hidden])');
+  assert.match(await page.textContent('#acctEmail [role="status"]'), /todos tus dispositivos/);
+  assert.ok(fake.writes.some(w => w.path === '/auth/v1/logout' && /scope=global/.test(w.search)));
+  assert.deepEqual(errors, []);
   await ctx.close();
 });
 

@@ -536,7 +536,7 @@ dialog { color: var(--ink); }
 }
 .field input:focus-visible { outline: none; border-color: var(--blue); }
 .field input[aria-invalid="true"] { border-color: var(--red); }
-#acctCode .field input { letter-spacing: 0.3em; font-variant-numeric: tabular-nums; }
+#acctCode .field input, #acctMfa .field input, #acctEnrollForm .field input { letter-spacing: 0.3em; font-variant-numeric: tabular-nums; }
 .tick { display: flex; align-items: center; gap: 10px; min-height: 32px; font-size: var(--fs-sm); }
 .tick input { width: 20px; height: 20px; margin: 0; accent-color: var(--red); flex: none; }
 .tick a { color: inherit; font-weight: 700; }
@@ -549,6 +549,17 @@ dialog { color: var(--ink); }
 .acct__danger { border-top: 2px solid var(--line); padding-top: 12px; font-size: var(--fs-sm); }
 .acct__danger summary { cursor: pointer; font-weight: 700; color: var(--ink-2); min-height: 32px; display: flex; align-items: center; }
 .acct__danger p { margin: 8px 0 12px; color: var(--ink-2); }
+.acct__sec { display: grid; gap: 10px; border-top: 2px solid var(--line); padding-top: 14px; }
+.acct__sec h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; }
+.acct__sec > p { margin: 0; font-weight: 700; }
+.acct__sec > div { display: grid; gap: 10px; justify-items: start; }
+.acct__note { margin: 0; color: var(--ink-2); font-size: var(--fs-sm); }
+.acct__note a { color: inherit; font-weight: 700; }
+.acct__enroll p { margin: 0; }
+.acct__enroll code { font-weight: 800; letter-spacing: 0.08em; overflow-wrap: anywhere; color: var(--ink); }
+/* El QR siempre sobre blanco, también en el tema oscuro, para que la cámara lo lea */
+#acctQr { display: block; width: 176px; height: 176px; padding: 10px; background: #fff; border-radius: 14px; }
+#acctEnrollForm { width: 100%; }
 .avatar.is-in svg circle:first-child { fill: var(--blue); }
 .vs { width: 100%; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
 .vs th, .vs td { padding: 12px 10px; text-align: center; vertical-align: middle; }

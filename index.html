@@ -287,10 +287,48 @@
       </div>
       <p class="acct__msg" role="status"></p>
     </form>
+    <form id="acctMfa" novalidate hidden>
+      <p class="acct__lead">Tu cuenta tiene la verificación en dos pasos. Abre tu app de autenticación y escribe el código de 6 cifras que sale para CLICK!.</p>
+      <label class="field"><span>Código de la app</span><input name="code" required inputmode="numeric" autocomplete="one-time-code" maxlength="6" spellcheck="false"></label>
+      <div class="acct__row">
+        <button class="btn" type="submit">Entrar</button>
+        <button class="btn btn--quiet" type="button" id="acctMfaCancel">Usar otro correo</button>
+      </div>
+      <p class="acct__msg" role="status"></p>
+    </form>
     <div id="acctIn" hidden>
       <p class="acct__lead">Has entrado como <b id="acctWho"></b>. Tus listas y tus monedas se guardan en tu cuenta.</p>
-      <button class="btn" type="button" id="acctOut">Cerrar sesión</button>
-      <details class="acct__danger">
+      <section class="acct__sec" aria-labelledby="acctSecTitle">
+        <h3 id="acctSecTitle">Verificación en dos pasos</h3>
+        <p id="acctMfaState">Comprobando…</p>
+        <div id="acctMfaOffer" hidden>
+          <p class="acct__note">Además del correo, al entrar te pediremos un código de una app de autenticación del móvil (Google Authenticator, Microsoft Authenticator…). Si pierdes el móvil no podrás entrar: escríbenos desde la <a href="privacidad.html#contacto" target="_blank" rel="noopener">página de privacidad</a> y te ayudamos.</p>
+          <button class="btn btn--quiet" type="button" id="acctMfaOn">Activar la verificación en dos pasos</button>
+        </div>
+        <div id="acctEnroll" class="acct__enroll" hidden>
+          <p>Escanea este código con tu app de autenticación y escribe el número que te dé.</p>
+          <img id="acctQr" alt="Código QR para añadir CLICK! a tu app de autenticación" width="176" height="176">
+          <p class="acct__note">¿No puedes escanearlo? Escribe esta clave en la app: <code id="acctSecret"></code></p>
+          <form id="acctEnrollForm" novalidate>
+            <label class="field"><span>Código de la app</span><input name="code" required inputmode="numeric" autocomplete="one-time-code" maxlength="6" spellcheck="false"></label>
+            <div class="acct__row">
+              <button class="btn" type="submit">Confirmar</button>
+              <button class="btn btn--quiet" type="button" id="acctEnrollCancel">Cancelar</button>
+            </div>
+            <p class="acct__msg" role="status"></p>
+          </form>
+        </div>
+        <details class="acct__danger" id="acctMfaOffBox" hidden>
+          <summary>Desactivar la verificación en dos pasos</summary>
+          <p>Para entrar volverá a bastar con el código del correo.</p>
+          <button class="btn btn--danger" type="button" id="acctMfaOff">Desactivar</button>
+        </details>
+      </section>
+      <div class="acct__row">
+        <button class="btn" type="button" id="acctOut">Cerrar sesión</button>
+        <button class="btn btn--quiet" type="button" id="acctOutAll">Cerrar sesión en todos los dispositivos</button>
+      </div>
+      <details class="acct__danger" id="acctDelBox">
         <summary>Borrar mi cuenta</summary>
         <p>Se borran tu cuenta y todo lo guardado en ella. Las listas de este dispositivo se quedan.</p>
         <button class="btn btn--danger" type="button" id="acctDel">Borrar mi cuenta para siempre</button>
