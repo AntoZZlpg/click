@@ -1,0 +1,10 @@
+# Solo se publica la web: fuera pruebas, código de la base de datos y capturas
+tests/
+supabase/
+tools/
+docs/
+shots/
+node_modules/
+package.json
+package-lock.json
+*.md
