@@ -264,7 +264,7 @@ kbd { font-family: inherit; }
   margin-top: 12px; font-weight: 700; font-size: var(--fs-sm); line-height: 1.3;
 }
 .tile__meta { margin-top: 3px; font-size: var(--fs-xs); color: var(--ink-2); }
-.tile__marks { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; }
+.tile__marks { position: absolute; z-index: 3; top: 12%; right: 8%; display: flex; gap: 4px; }
 .tile__marks span {
   width: 24px; height: 24px; border-radius: 50%;
   display: grid; place-items: center;
@@ -326,6 +326,66 @@ kbd { font-family: inherit; }
 .cover--xs { border-radius: 8px; box-shadow: none; }
 .cover--xs .cover__text, .cover--xs .cover__badge { display: none; }
 
+/* ---------- Caja del juego ---------- */
+/* Carcasa de plástico rojo con bisagra a la izquierda; dentro, la hoja impresa
+   con su banda superior y la portada. Las medidas van en cqw para que la caja
+   se vea igual de grande o de pequeña. */
+.gcase {
+  --shell: #CF2A3B;
+  position: relative; container-type: inline-size;
+  aspect-ratio: 10 / 16;
+  padding: 3.2% 3.2% 3.2% 8%;
+  border-radius: 4% 6% 6% 4% / 2.5% 3.75% 3.75% 2.5%;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 18%, rgba(0, 0, 0, 0) 80%, rgba(0, 0, 0, 0.18)),
+    var(--shell);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    var(--shadow-tile);
+  isolation: isolate;
+}
+.gcase::before {
+  /* La bisagra: un lomo redondeado con brillo vertical */
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 6.5%;
+  border-radius: inherit; border-top-right-radius: 0; border-bottom-right-radius: 0;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.22), rgba(255, 255, 255, 0.16) 40%, rgba(0, 0, 0, 0) 65%, rgba(0, 0, 0, 0.22));
+  pointer-events: none;
+}
+.gcase::after {
+  /* La funda transparente: reflejo en diagonal y borde de plástico */
+  content: ""; position: absolute; inset: 0; z-index: 2; border-radius: inherit; pointer-events: none;
+  background:
+    linear-gradient(118deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.08) 22%, rgba(255, 255, 255, 0) 38%, rgba(255, 255, 255, 0) 72%, rgba(255, 255, 255, 0.12) 86%, rgba(255, 255, 255, 0) 100%);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.22);
+}
+.gcase__insert {
+  position: relative; height: 100%;
+  display: grid; grid-template-rows: 10.5% 1fr;
+  border-radius: 1.6cqw; overflow: hidden;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.12);
+}
+.gcase__band {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 6cqw;
+  background: var(--red); color: #fff;
+  border-bottom: 0.8cqw solid rgba(0, 0, 0, 0.12);
+}
+.gcase__mark { display: flex; gap: 1.6cqw; }
+.gcase__mark i { width: 3.4cqw; height: 6.4cqw; border-radius: 3cqw; background: #fff; }
+.gcase__mark i:last-child { opacity: 0.7; }
+.gcase__plat { font-weight: 800; font-size: 6.4cqw; line-height: 1; letter-spacing: 0.01em; white-space: nowrap; }
+.gcase__art { position: relative; min-height: 0; }
+.gcase .cover {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  aspect-ratio: auto; border-radius: 0; box-shadow: none;
+}
+.gcase .cover::before { display: none; }
+.gcase .cover__badge { display: none; } /* la consola ya va en la banda */
+.d-hero__card .gcase { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18), 0 30px 50px -18px rgba(0, 0, 0, 0.65); }
+.tile__frame.is-tilting .gcase { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18), 0 26px 40px -18px rgba(20, 20, 30, 0.55); }
+
 /* ---------- Vacío ---------- */
 .empty { padding: 56px 0 24px; max-width: 34ch; }
 .empty__title { margin: 0; font-size: var(--fs-xl); font-weight: 800; line-height: 1.2; }
@@ -384,7 +444,7 @@ dialog { color: var(--ink); }
 .d-hero__bg { position: absolute; inset: 0; z-index: -1; transform: scale(1.15); }
 .d-hero__bg img { width: 100%; height: 100%; object-fit: cover; filter: blur(26px) saturate(1.5); opacity: 0.9; }
 .d-hero::after { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.18), rgba(0, 0, 0, 0.3) 75%); }
-.d-hero__card { width: min(240px, 68%); transform: rotate(-3deg); }
+.d-hero__card { width: min(220px, 60%); transform: rotate(-3deg); }
 .d-hero__card .cover { box-shadow: 0 30px 50px -18px rgba(0, 0, 0, 0.65), 0 0 0 4px rgba(255, 255, 255, 0.95); }
 .d-hero__card .cover__img { opacity: 1; transform: none; }
 .d-hero__score {
@@ -645,16 +705,14 @@ body[data-view="home"]::before { display: none; } /* el inicio de la consola es 
 .home__row li { flex: none; }
 .htile {
   position: relative; display: block;
-  width: clamp(150px, 17.5vw, 248px); aspect-ratio: 1;
-  padding: 0; border: 0; border-radius: 6px;
-  background: var(--tile);
-  box-shadow: var(--shadow-tile);
+  width: clamp(128px, 14vw, 196px); aspect-ratio: 10 / 16;
+  padding: 0; border: 0; border-radius: 8px;
+  background: none;
 }
 .htile:focus-visible { outline: none; }
-.htile__frame { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; display: grid; place-items: center; }
-.htile .cover { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; box-shadow: none; }
-.htile .cover__img { object-fit: cover; }
-.htile .cover__glare, .htile .cover__badge { display: none; }
+.htile__frame { position: absolute; inset: 0; border-radius: inherit; display: grid; place-items: center; }
+.htile .gcase { width: 100%; height: 100%; }
+.htile .cover__glare { display: none; }
 /* El marco de selección: azul que late, con un hueco del color del fondo */
 .htile::after, .app-btn::after {
   content: ""; position: absolute; inset: -9px; border-radius: 12px;
@@ -671,7 +729,7 @@ body[data-view="home"]::before { display: none; } /* el inicio de la consola es 
   0%, 100% { box-shadow: inset 0 0 0 4px var(--blue), 0 0 0 0 rgba(0, 195, 227, 0); }
   50% { box-shadow: inset 0 0 0 4px #7FE6F5, 0 0 14px 2px rgba(0, 195, 227, 0.35); }
 }
-.htile--all { background: var(--tile); color: var(--ink-2); }
+.htile--all { background: var(--tile); color: var(--ink-2); box-shadow: var(--shadow-tile); }
 .htile--all svg { width: 34%; height: 34%; margin-top: -10%; }
 .htile__all { position: absolute; left: 0; right: 0; bottom: 14%; text-align: center; font-weight: 800; font-size: var(--fs-sm); color: var(--ink); }
 
@@ -719,7 +777,7 @@ body[data-view="home"]::before { display: none; } /* el inicio de la consola es 
 }
 
 @media (max-width: 720px) {
-  .htile { width: 42vw; }
+  .htile { width: 34vw; }
   .home__title { font-size: var(--fs-md); }
   .app-btn { width: 50px; height: 50px; }
   .app-btn svg { width: 22px; height: 22px; }

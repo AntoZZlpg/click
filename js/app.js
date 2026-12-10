@@ -1,6 +1,6 @@
 import { GAMES } from './data.js';
 import { filterGames, allGenres } from './search.js';
-import { coverHTML, esc } from './cover.js';
+import { coverHTML, caseHTML, esc } from './cover.js';
 import { COVERS } from './covers.js';
 import { runBoot } from './boot.js';
 import { initHome, pushRecent } from './home.js';
@@ -104,7 +104,7 @@ export function startApp({ store, sound }) {
   function tileHTML(g) {
     const label = `${g.title}, ${g.platform}, ${g.year}`;
     return `<li><button class="tile" type="button" data-id="${g.id}" aria-label="${esc(label)}">
-      <span class="tile__frame">${coverHTML(g, 'sm')}<span class="tile__marks">${marks(g.id)}</span></span>
+      <span class="tile__frame">${caseHTML(g, 'sm')}<span class="tile__marks">${marks(g.id)}</span></span>
       <span class="tile__name" aria-hidden="true">${esc(g.title)}</span>
       <span class="tile__meta" aria-hidden="true">${g.year}, ${esc(g.genres[0])}</span>
     </button></li>`;
@@ -175,7 +175,7 @@ export function startApp({ store, sound }) {
     return `<button class="icon-btn sheet__close" type="button" data-close aria-label="Cerrar ficha">${ICONS.close}</button>
       <div class="d-hero" style="--c:${g.color}">
         ${COVERS[g.id] ? `<div class="d-hero__bg" aria-hidden="true"><img src="${COVERS[g.id].file}" alt=""></div>` : ''}
-        <div class="d-hero__card">${coverHTML(g, 'md')}</div>
+        <div class="d-hero__card">${caseHTML(g, 'md')}</div>
         <span class="d-hero__score" aria-hidden="true"><b>${g.score}</b>nota</span>
       </div>
       <div class="d-info">
@@ -203,7 +203,7 @@ export function startApp({ store, sound }) {
     openId = id;
     const body = $('sheetBody');
     const wasOpen = sheet.open;
-    const fromCover = !wasOpen && from?.closest?.('.tile, .htile')?.querySelector('.cover');
+    const fromCover = !wasOpen && from?.closest?.('.tile, .htile')?.querySelector('.gcase, .cover');
     store.set('recent', pushRecent(store.get('recent', []), id));
     body.innerHTML = detailHTML(g);
     body.scrollTop = 0;

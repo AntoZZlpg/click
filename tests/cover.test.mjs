@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { coverTitle, coverHTML } from '../js/cover.js';
+import { coverTitle, coverHTML, caseHTML } from '../js/cover.js';
 import { GAMES } from '../js/data.js';
 
 test('coverTitle splits a franchise prefix from the subtitle', () => {
@@ -43,4 +43,16 @@ test('textOn picks dark ink on light colors and white on dark ones', () => {
   assert.equal(textOn('#F2E8CF'), '#2D2D30');
   assert.equal(textOn('#1B263B'), '#FFFFFF');
   assert.equal(textOn('#D7263D'), '#FFFFFF');
+});
+
+test('caseHTML wraps the cover in a game case with a console band', () => {
+  const one = GAMES.find(g => g.platform === 'Switch');
+  const two = GAMES.find(g => g.platform === 'Switch 2');
+  const a = caseHTML(one, 'sm');
+  assert.match(a, /class="gcase gcase--sm"/);
+  assert.match(a, /aria-hidden="true"/);
+  assert.match(a, /class="gcase__band"/);
+  assert.ok(a.includes(coverHTML(one, 'sm')), 'contains the cover');
+  assert.match(a, /<span class="gcase__plat">Switch<\/span>/);
+  assert.match(caseHTML(two, 'md'), /<span class="gcase__plat">Switch 2<\/span>/);
 });

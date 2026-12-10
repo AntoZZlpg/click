@@ -1,7 +1,7 @@
 // Menú de inicio al estilo de una consola: una fila de juegos grandes, botones redondos debajo
 // y el nombre del juego seleccionado encima. Los juegos que abres pasan al principio de la fila.
 import { GAMES } from './data.js';
-import { coverHTML, esc } from './cover.js';
+import { caseHTML, esc } from './cover.js';
 import { motionOn, EASE } from './motion.js';
 
 const ROW = 12;
@@ -36,7 +36,7 @@ export function initHome({ store, sound, actions }) {
   function render({ select = 0 } = {}) {
     const games = rowGames(store.get('recent', []));
     row.innerHTML = games.map(g => `<li><button class="htile" type="button" data-id="${g.id}" aria-label="${esc(g.title)}" tabindex="-1">
-        <span class="htile__frame">${coverHTML(g, 'sm')}</span></button></li>`).join('')
+        <span class="htile__frame">${caseHTML(g, 'sm')}</span></button></li>`).join('')
       + `<li><button class="htile htile--all" type="button" data-id="all" aria-label="Todos los juegos (${GAMES.length})" tabindex="-1">
         <span class="htile__frame">${ALL_ICON}<span class="htile__all">Todos los juegos</span></span></button></li>`;
     tiles = [...row.querySelectorAll('.htile')];

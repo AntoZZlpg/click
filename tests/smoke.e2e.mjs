@@ -387,3 +387,16 @@ test('home: the game name sits over the selected tile and stays on screen', asyn
   assert.ok(a.right <= 390, `title overflows to ${a.right}`);
   await ctx.close();
 });
+
+test('games are shown as boxed game cases in the catalog, the home row and the detail', async () => {
+  const { page, ctx } = await open({ view: 'home' });
+  assert.equal(await page.locator('#homeRow .htile .gcase').count(), 12);
+  await page.goto(ORIGIN + '/#juegos');
+  await page.waitForSelector('.tile');
+  assert.equal(await page.locator('.tile .gcase').count(), await page.locator('.tile').count());
+  const r = await page.locator('.tile .gcase >> nth=0').boundingBox();
+  assert.ok(r.height / r.width > 1.5, `case ratio ${r.height / r.width}`);
+  await page.click('.tile >> nth=0');
+  await page.waitForSelector('#sheet[open] .d-hero__card .gcase');
+  await ctx.close();
+});

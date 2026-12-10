@@ -45,3 +45,17 @@ export function coverHTML(game, size = 'sm') {
   <span class="cover__glare"></span>
 </div>`;
 }
+
+/**
+ * La portada dentro de su caja de juego: carcasa de plástico con bisagra a la
+ * izquierda, banda superior con la consola y la portada debajo. Diseño propio,
+ * sin logotipos de marcas.
+ */
+export function caseHTML(game, size = 'sm') {
+  return `<div class="gcase gcase--${size}" aria-hidden="true">
+  <div class="gcase__insert">
+    <span class="gcase__band"><span class="gcase__mark"><i></i><i></i></span><span class="gcase__plat">${esc(game.platform)}</span></span>
+    <div class="gcase__art">${coverHTML(game, size)}</div>
+  </div>
+</div>`;
+}
