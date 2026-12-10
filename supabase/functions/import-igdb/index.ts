@@ -1,6 +1,7 @@
 // Función de Supabase: trae el catálogo de Switch y Switch 2 desde IGDB.
 // La llama pg_cron cada semana (y se vuelve a llamar sola hasta terminar).
 // Secretos: TWITCH_CLIENT_ID y TWITCH_CLIENT_SECRET (los pone el dueño en Supabase).
+// IMPORT_SECRET: contraseña que solo conocen esta función y pg_cron (en Vault).
 // SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY los pone Supabase.
 import { resolvePlatforms, runImport } from './run.js';
 
@@ -77,8 +78,9 @@ Deno.serve(async req => {
   const started = Date.now();
   try {
     const url = need('SUPABASE_URL'), key = need('SUPABASE_SERVICE_ROLE_KEY');
-    // Solo el propio servidor puede lanzar la importación
-    if (req.headers.get('authorization') !== `Bearer ${key}`) return new Response('No autorizado', { status: 401 });
+    // Solo el propio servidor puede lanzar la importación: pg_cron manda la contraseña guardada en Vault
+    const secret = need('IMPORT_SECRET');
+    if (req.headers.get('x-import-secret') !== secret) return new Response('No autorizado', { status: 401 });
     const opts = await req.json().catch(() => ({}));
 
     const db = dbClient(url, key);
@@ -92,7 +94,8 @@ Deno.serve(async req => {
 
     // Sin terminar: se vuelve a llamar a sí misma y sigue donde lo dejó
     if (!result.done && opts.chain !== false) {
-      const again = fetch(req.url, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: '{}' });
+      const self = Deno.env.get('SELF_URL') ?? `${url}/functions/v1/import-igdb`;
+      const again = fetch(self, { method: 'POST', headers: { 'x-import-secret': secret, 'Content-Type': 'application/json' }, body: '{}' });
       // @ts-ignore EdgeRuntime existe en Supabase
       if (typeof EdgeRuntime !== 'undefined') EdgeRuntime.waitUntil(again); else await again;
     }

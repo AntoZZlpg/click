@@ -27,11 +27,13 @@ do $$ declare n int; begin
   begin select count(*) into n from user_games; if n > 0 then raise exception 'anon ve listas ajenas'; end if;
   exception when insufficient_privilege then null; end;
 end $$;
+reset role;
 do $$ begin
   set local role anon;
   begin insert into games (id, slug, title) values (1, 'x', 'x'); raise exception 'anon pudo escribir';
   exception when insufficient_privilege then null; end;
 end $$;
+reset role;
 
 -- Usuario A guarda sus juegos
 set role authenticated;
@@ -54,6 +56,7 @@ do $$ begin
   begin insert into user_games (user_id, game_id, fav) values ('00000000-0000-0000-0000-00000000000a', 191692, true); raise exception 'B escribió en la lista de A';
   exception when insufficient_privilege then null; end;
 end $$;
+reset role;
 
 -- Búsqueda: sin tildes, con palabras sueltas y con alguna errata
 select pg_temp.ok((select title from search_games('pokemon') limit 1) = 'Pokémon Scarlet', 'pokemon encuentra Pokémon');
@@ -71,5 +74,6 @@ do $$ declare n int; begin
   begin select count(*) into n from import_state; raise exception 'un usuario lee el estado del importador';
   exception when insufficient_privilege then null; end;
 end $$;
+reset role;
 
 select 'todo bien' as resultado;

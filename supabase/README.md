@@ -8,6 +8,7 @@
 
 ## Secretos (Supabase → Edge Functions → Secrets)
 - `TWITCH_CLIENT_ID` y `TWITCH_CLIENT_SECRET`: de la app creada en dev.twitch.tv.
+- `IMPORT_SECRET`: contraseña aleatoria; la misma va en Vault como `import_secret` para pg_cron.
 
 ## Primera importación y actualización semanal
 Primera vez: `POST /functions/v1/import-igdb` con `{"full": true}` y la clave service_role.
@@ -17,8 +18,8 @@ Después, cada lunes, solo lo que haya cambiado (pg_cron + pg_net, con la clave 
 select cron.schedule('importar-igdb', '17 4 * * 1', $$
   select net.http_post(
     url := 'https://<proyecto>.supabase.co/functions/v1/import-igdb',
-    headers := jsonb_build_object('Authorization', 'Bearer ' ||
-      (select decrypted_secret from vault.decrypted_secrets where name = 'service_role_key')),
+    headers := jsonb_build_object('x-import-secret',
+      (select decrypted_secret from vault.decrypted_secrets where name = 'import_secret')),
     body := '{}'::jsonb)
 $$);
 ```
