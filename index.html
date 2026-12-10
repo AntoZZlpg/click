@@ -135,7 +135,7 @@
         <div class="search">
           <svg class="search__icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M15.5 15.5 20 20" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
           <label class="sr-only" for="q">Buscar juegos</label>
-          <input id="q" type="search" placeholder="Busca un juego, un estudio o un género" autocomplete="off" spellcheck="false" enterkeyhint="search">
+          <input id="q" type="search" placeholder="Busca entre todos los juegos de Switch y Switch 2" autocomplete="off" spellcheck="false" enterkeyhint="search">
           <kbd class="search__kbd" aria-hidden="true">/</kbd>
         </div>
 
@@ -162,6 +162,7 @@
           <label class="pick">
             <span class="pick__label">Orden</span>
             <select id="fSort">
+              <option value="popular" selected>Más populares</option>
               <option value="score">Mejor nota</option>
               <option value="year">Más recientes</option>
               <option value="title">De la A a la Z</option>
@@ -184,6 +185,8 @@
 
       <p class="status" id="status" aria-live="polite"></p>
       <ul class="grid" id="grid" aria-label="Resultados"></ul>
+      <button class="btn more" id="moreBtn" type="button" hidden>Ver más juegos</button>
+      <p class="offline-note" id="offlineNote" role="status" hidden>No se ha podido conectar con el catálogo completo. Ahora ves una selección de 70 juegos guardada en la web.</p>
 
       <div class="empty" id="empty" hidden>
         <p class="empty__title" id="emptyTitle">Ningún juego coincide</p>
@@ -193,7 +196,7 @@
     </main>
 
     <footer class="hints">
-      <p class="hints__legal"><span class="mark" aria-hidden="true"><i></i><i></i></span> CLICK! es una web de fans. Sin relación con Nintendo. Los nombres de los juegos pertenecen a sus dueños. Notas y duraciones aproximadas.</p>
+      <p class="hints__legal"><span class="mark" aria-hidden="true"><i></i><i></i></span> CLICK! es una web de fans. Sin relación con Nintendo. Los nombres de los juegos pertenecen a sus dueños. Notas y duraciones aproximadas. Datos de juegos de <a href="https://www.igdb.com" rel="noopener">IGDB</a>.</p>
       <ul class="hints__keys" id="hintKeys" aria-label="Botones"></ul>
     </footer>
   </div>

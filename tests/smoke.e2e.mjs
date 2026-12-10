@@ -19,7 +19,8 @@ async function open({ booted = true, storage = {}, view = 'catalog', ...ctxOpts 
   }, [booted, storage]);
   const page = await ctx.newPage();
   const errors = [];
-  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  // Sin red, la conexión cortada con el catálogo es lo esperado: la web pasa a sus 70 juegos
+  page.on('console', m => { if (m.type() === 'error' && !/supabase\.co/.test(m.location().url)) errors.push(m.text()); });
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(ORIGIN + (view === 'catalog' ? '/#juegos' : '/'));
   await page.waitForSelector('#boot', { state: 'hidden', timeout: 5000 });
@@ -57,8 +58,14 @@ test('search, empty state and clearing filters', async () => {
   assert.equal(await page.locator('.tile').count(), 0);
   assert.equal(await page.isVisible('#empty'), true);
   await page.click('#clearBtn');
-  assert.equal(await page.locator('.tile').count(), 70);
+  // Se cargan de 48 en 48: el botón trae el resto
+  await page.waitForFunction(() => document.querySelectorAll('.tile').length === 48);
+  assert.equal(await page.isVisible('#moreBtn'), true);
+  await page.click('#moreBtn');
+  await page.waitForFunction(() => document.querySelectorAll('.tile').length === 70);
+  assert.equal(await page.isVisible('#moreBtn'), false);
   assert.equal(await page.isVisible('#empty'), false);
+  assert.equal(await page.isVisible('#offlineNote'), true);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -121,7 +128,7 @@ test('arrow keys move between tiles', async () => {
 
 test('corrupt storage still loads the app', async () => {
   const { page, errors, ctx } = await open({ storage: { 'click.fav': '{oops', 'click.compare': '"x"', 'click.theme': 'nope' } });
-  assert.equal(await page.locator('.tile').count(), 70);
+  assert.ok(await page.locator(".tile").count() >= 48);
   assert.equal(await page.isVisible('#tray'), false);
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -145,7 +152,7 @@ test('blocked localStorage still shows the app (no stuck boot)', async () => {
   await p.waitForTimeout(600);
   if (await p.isVisible('#bootSkip')) await p.click('#bootSkip');
   await p.waitForSelector('#boot', { state: 'hidden', timeout: 3000 });
-  assert.equal(await p.locator('.tile').count(), 70);
+  assert.ok(await p.locator('.tile').count() >= 48);
   await c.close();
 });
 
@@ -300,7 +307,7 @@ test('detail opens as a centered window, on desktop and on a phone', async () =>
 test('tiles below the first screen wait, then pop in when scrolled to', async () => {
   const { page, ctx } = await open({ storage: { 'click.motion': 'full' } });
   await page.waitForTimeout(400);
-  const last = page.locator('.tile').last();
+  const last = await page.locator('.tile').last().elementHandle();
   assert.equal(await last.evaluate(t => t.classList.contains('is-waiting')), true, 'far tile waits');
   await last.scrollIntoViewIfNeeded();
   await page.waitForTimeout(1100);
@@ -555,5 +562,70 @@ test('nothing is wider than a small 320px phone, on any view', async () => {
     const w = await page.evaluate(() => document.documentElement.scrollWidth);
     assert.ok(w <= 320, `${hash} is ${w}px wide`);
   }
+  await ctx.close();
+});
+
+// ---------- Catálogo completo (Supabase falso) ----------
+function fakeSupabase(n = 100) {
+  const rows = Array.from({ length: n }, (_, i) => ({
+    id: 5000 + i, slug: `juego-${i}`, title: `Juego de prueba ${i}`, first_release: '2024-03-01', year: 2024,
+    cover_id: null, critic_score: i % 3 ? 70 + (i % 30) : null, user_score: null, players_max: i % 4 ? 2 : null,
+    hours_main: i % 5 ? 10 : null, modes: [], platforms: i % 2 ? ['switch'] : ['switch', 'switch-2'],
+    genres: ['Aventura'], developer: i % 6 ? 'Estudio Falso' : null, popularity: n - i,
+  }));
+  const asked = [];
+  const handler = async route => {
+    const u = new URL(route.request().url());
+    const p = u.searchParams;
+    asked.push(u.pathname + u.search);
+    const json = (body, total = body.length, off = 0) => route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify(body),
+      headers: { 'content-range': `${off}-${off + body.length - 1}/${total}`, 'access-control-allow-origin': '*', 'access-control-expose-headers': 'content-range' },
+    });
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET' } });
+    const path = u.pathname.replace('/rest/v1/', '');
+    if (path === 'genres') return json([{ name_es: 'Aventura', name_en: 'Adventure' }]);
+    if (path === 'games') return json([{ summary_en: null, blurb_es: 'Una descripción traída de la base de datos.', artwork_ids: [], screenshot_ids: [], hours_complete: null }]);
+    let list = rows;
+    if (path === 'rpc/search_games') list = rows.filter(r => r.title.toLowerCase().includes(p.get('q').toLowerCase()));
+    const eq = p.get('id')?.match(/^eq\.(\d+)$/), inn = p.get('id')?.match(/^in\.\((.*)\)$/);
+    if (eq) list = list.filter(r => r.id === Number(eq[1]));
+    if (inn) list = list.filter(r => inn[1].split(',').map(Number).includes(r.id));
+    const off = Number(p.get('offset') ?? 0), lim = Number(p.get('limit') ?? list.length);
+    return json(list.slice(off, off + lim), list.length, off);
+  };
+  return { handler, asked };
+}
+
+test('with the full catalog online: pages of 48, missing data shown as a dash, detail text loads afterwards', async () => {
+  const fake = fakeSupabase(100);
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  await serve(ctx, { supabase: fake.handler });
+  await ctx.addInitScript(() => localStorage.setItem('click.booted', 'true'));
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto(ORIGIN + '/#juegos');
+  await page.waitForSelector('.tile[data-id="5000"]');
+  assert.equal(await page.locator('.tile').count() >= 48, true);
+  assert.match(await page.textContent('#status'), /100 juegos/);
+  assert.equal(await page.isVisible('#offlineNote'), false);
+  assert.ok(fake.asked.some(a => a.includes('order=popularity.desc')), 'ordered by popularity');
+  // Juego sin nota ni jugadores ni estudio: se ve un guion, no "null"
+  await page.click('.tile[data-id="5000"]');
+  await page.waitForSelector('#sheet[open] .ocase');
+  await page.waitForFunction(() => document.querySelector('#sheet .d-blurb')?.textContent.includes('base de datos'));
+  const text = await page.textContent('#sheet');
+  assert.doesNotMatch(text, /null|undefined|NaN/);
+  assert.match(await page.textContent('#sheet .d-stats'), /—/);
+  assert.equal(await page.locator('#sheet .ocase__score').count(), 0);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#sheet', { state: 'hidden' });
+  // Buscar pregunta al servidor
+  await page.fill('#q', 'prueba 7');
+  await page.waitForFunction(() => document.querySelectorAll('.tile').length === 11);
+  assert.ok(fake.asked.some(a => a.startsWith('/rest/v1/rpc/search_games')));
+  assert.deepEqual(errors, []);
   await ctx.close();
 });

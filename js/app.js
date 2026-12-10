@@ -1,5 +1,6 @@
-import { GAMES } from './data.js';
-import { filterGames, allGenres } from './search.js';
+import { filterGames } from './search.js';
+import { createCatalog, coverSrc, artSrc } from './catalog.js';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { coverHTML, caseHTML, cardHTML, esc } from './cover.js';
 import { initBackdrop } from './backdrop.js';
 import { initCalendar } from './calendar.js';
@@ -9,7 +10,6 @@ import { initHome, pushRecent } from './home.js';
 import { motionOn, enterPage, enterTiles, initTilt, moveInk, moveThumb, countUp, enterSheet, openCase, swapCard, closeWindow, switchView, burst, bump, pop, rise, win, themeReveal } from './motion.js';
 
 const $ = id => document.getElementById(id);
-const byId = new Map(GAMES.map(g => [g.id, g]));
 const reduced = () => !motionOn();
 
 const ICONS = {
@@ -28,9 +28,18 @@ const ACTIONS = [
   { key: 'compare', on: 'En comparación', off: 'Comparar' },
 ];
 
-export function startApp({ store, sound }) {
-  const state = { q: '', platform: '', genre: '', players: 0, sort: 'score', tab: 'all' };
-  let current = [];
+const PAGE = 48;
+const num = n => n.toLocaleString('es-ES');
+const platformText = g => (g.platforms?.length > 1 ? 'Switch y Switch 2' : g.platform === 'Switch 2' ? 'Switch 2' : 'Switch (también funciona en Switch 2)');
+
+export function startApp({ store, sound, catalog: given }) {
+  const catalog = given ?? createCatalog({ url: SUPABASE_URL, key: SUPABASE_KEY, onMode: () => { $('offlineNote').hidden = false; } });
+  const state = { q: '', platform: '', genre: '', players: 0, sort: 'popular', tab: 'all' };
+  let current = [];      // juegos ya cargados en la rejilla
+  let total = 0;         // juegos que cumplen los filtros, aunque aún no se hayan cargado
+  let catalogTotal = 0;  // juegos de todo el catálogo
+  let seq = 0;           // cada búsqueda nueva deja sin efecto las respuestas anteriores
+  let loadingMore = false;
   let openId = null;
   let rolling = false;
   let shown = 0;       // cifra mostrada en «N juegos», para que cuente desde ahí
@@ -42,9 +51,15 @@ export function startApp({ store, sound }) {
 
   // ---------- Filtros ----------
   const genreSel = $('fGenre');
-  genreSel.insertAdjacentHTML('beforeend', allGenres(GAMES).map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join(''));
+  catalog.genres().then(list => genreSel.insertAdjacentHTML('beforeend', list.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join(''))).catch(() => {});
 
-  $('q').addEventListener('input', e => { state.q = e.target.value; render(); });
+  // Con el catálogo en línea se espera a que pares de escribir antes de buscar
+  let qTimer = 0;
+  $('q').addEventListener('input', e => {
+    state.q = e.target.value;
+    clearTimeout(qTimer);
+    qTimer = setTimeout(render, catalog.mode === 'remote' ? 250 : 0);
+  });
   const segs = [...document.querySelectorAll('.seg')];
   const syncThumbs = instant => segs.forEach(f => moveThumb(f, { instant }));
   document.querySelectorAll('input[name="platform"]').forEach(r => r.addEventListener('change', () => { state.platform = r.value; sound.play('tick'); syncThumbs(); render(); }));
@@ -104,26 +119,59 @@ export function startApp({ store, sound }) {
   }
 
   function tileHTML(g) {
-    const label = `${g.title}, ${g.platform}, ${g.year}`;
-    return `<li><button class="tile" type="button" data-id="${g.id}" aria-label="${esc(label)}">
+    const label = `${g.title}, ${g.platform}, ${g.year ?? 'sin fecha'}`;
+    const meta = [g.year ?? 'Próximamente', g.genres?.[0]].filter(Boolean).map(esc).join(', ');
+    return `<li><button class="tile" type="button" data-id="${esc(g.id)}" aria-label="${esc(label)}">
       <span class="tile__frame">${caseHTML(g, 'sm')}<span class="tile__marks">${marks(g.id)}</span></span>
       <span class="tile__name" aria-hidden="true">${esc(g.title)}</span>
-      <span class="tile__meta" aria-hidden="true">${g.year}, ${esc(g.genres[0])}</span>
+      <span class="tile__meta" aria-hidden="true">${meta}</span>
     </button></li>`;
   }
 
-  function render({ animate = true } = {}) {
-    const filtered = filterGames(GAMES, state);
-    current = state.tab === 'all' ? filtered : filtered.filter(g => store.has(state.tab, g.id));
-    $('grid').innerHTML = current.map(tileHTML).join('');
-    markLoaded();
-    if (animate && booted) enterTiles($('grid').querySelectorAll('.tile'), { fast: true });
-
-    const counts = { all: GAMES.length, fav: store.list('fav').length, own: store.list('own').length, done: store.list('done').length };
+  function syncCounts() {
+    const counts = { all: catalogTotal ? num(catalogTotal) : '', fav: store.list('fav').length, own: store.list('own').length, done: store.list('done').length };
     document.querySelectorAll('[data-count]').forEach(el => { el.textContent = counts[el.dataset.count]; });
+    return counts;
+  }
 
-    const n = current.length;
-    countUp($('status'), n, { from: booted ? shown : n, duration: 380, format: v => (v === 1 ? '1 juego' : `${v} juegos`) });
+  // Al cerrar la ficha: se repintan las marcas sin perder lo ya cargado ni la posición
+  function refreshMarks() {
+    if (state.tab !== 'all') return render({ animate: false });
+    $('grid').querySelectorAll('.tile').forEach(t => { t.querySelector('.tile__marks').innerHTML = marks(t.dataset.id); });
+    syncCounts();
+  }
+
+  async function render({ animate = true, append = false } = {}) {
+    const my = ++seq;
+    const gridEl = $('grid');
+    const offset = append ? current.length : 0;
+    gridEl.setAttribute('aria-busy', 'true');
+    let games, n;
+    try {
+      if (state.tab === 'all') {
+        ({ games, total: n } = await catalog.page({ ...state, offset, limit: PAGE }));
+      } else {
+        const mine = await catalog.many(store.list(state.tab));
+        games = filterGames(mine, { ...state, sort: state.sort === 'popular' ? '' : state.sort });
+        n = games.length;
+      }
+    } catch (err) {
+      console.error(err);
+      games = []; n = 0;
+    }
+    if (my !== seq) return;
+    gridEl.removeAttribute('aria-busy');
+    if (state.tab === 'all' && !hasFilters()) catalogTotal = n;
+    current = append ? [...current, ...games] : games;
+    total = n;
+    const html = games.map(tileHTML).join('');
+    if (append) gridEl.insertAdjacentHTML('beforeend', html); else gridEl.innerHTML = html;
+    markLoaded();
+    if (animate && booted) enterTiles([...gridEl.querySelectorAll('.tile')].slice(offset), { fast: true, max: 24, append });
+    $('moreBtn').hidden = current.length >= total;
+    const counts = syncCounts();
+
+    countUp($('status'), n, { from: booted ? shown : n, duration: 380, format: v => (v === 1 ? '1 juego' : `${num(v)} juegos`) });
     shown = n;
     $('randomBtn').disabled = n === 0;
 
@@ -144,6 +192,17 @@ export function startApp({ store, sound }) {
       }
     }
   }
+
+  // ---------- Cargar más al llegar al final ----------
+  const moreBtn = $('moreBtn');
+  async function loadMore() {
+    if (loadingMore || state.tab !== 'all' || current.length >= total) return;
+    loadingMore = true;
+    moreBtn.disabled = true;
+    try { await render({ append: true }); } finally { loadingMore = false; moreBtn.disabled = false; }
+  }
+  moreBtn.addEventListener('click', loadMore);
+  new IntersectionObserver(es => { if (es.some(e => e.isIntersecting) && view === 'catalog') loadMore(); }, { rootMargin: '800px 0px' }).observe(moreBtn);
 
   // ---------- Rejilla: abrir y moverse con flechas ----------
   const grid = $('grid');
@@ -170,9 +229,18 @@ export function startApp({ store, sound }) {
   const sheet = $('sheet');
   let opener = null;
 
+  const artImg = id => `<img src="${artSrc(id, '720p')}" srcset="${artSrc(id, '720p')} 1x, ${artSrc(id, '1080p')} 2x" alt="">`;
+  function artHTML(g) {
+    if (COVERS[g.id]) return `<img src="${COVERS[g.id].file}" alt="">`;
+    if (g.art) return artImg(g.art);
+    if (g.cover) { const c = coverSrc(g.cover, 'md'); return `<img src="${c.src}" srcset="${c.srcset}" alt="">`; }
+    return coverHTML(g, 'md');
+  }
+  const stat = (v, label, fmt) => (v == null
+    ? `<li><b>—</b><span>${label}</span></li>`
+    : `<li><b data-to="${v}"${fmt ? ` data-fmt="${fmt}"` : ''}>${fmt === 'h' ? `~${v} h` : v}</b><span>${label}</span></li>`);
+
   function detailHTML(g) {
-    const similar = GAMES.filter(o => o.id !== g.id && o.genres.includes(g.genres[0]))
-      .sort((a, b) => b.score - a.score).slice(0, 4);
     const pressed = k => (k === 'compare' ? store.compare().includes(g.id) : store.has(k, g.id));
     return `<button class="icon-btn sheet__close" type="button" data-close aria-label="Cerrar ficha">${ICONS.close}</button>
       <div class="ocase" style="--c:${g.color}">
@@ -181,34 +249,60 @@ export function startApp({ store, sound }) {
         <span class="ocase__slot">${cardHTML(g)}</span>
         <span class="ocase__mark"><i></i><i></i></span>
         <span class="ocase__ridges"><i></i><i></i><i></i></span>
-        <span class="ocase__score"><b>${g.score}</b>nota</span>
+        ${g.score != null ? `<span class="ocase__score"><b>${g.score}</b>nota</span>` : ''}
       </div>
       <span class="ocase__hinge" aria-hidden="true"></span>
       <div class="ocase__lid">
       <span class="ocase__clip ocase__clip--t" aria-hidden="true"></span><span class="ocase__clip ocase__clip--b" aria-hidden="true"></span>
       <div class="ocase__paper">
-      <div class="d-art" aria-hidden="true">${COVERS[g.id] ? `<img src="${COVERS[g.id].file}" alt="">` : coverHTML(g, 'md')}</div>
+      <div class="d-art" aria-hidden="true">${artHTML(g)}</div>
       <div class="d-info">
       <h2 class="d-title" id="sheetTitle">${esc(g.title)}</h2>
-      <p class="d-dev">${esc(g.dev)} para ${g.platform === 'Switch 2' ? 'Switch 2' : 'Switch (también funciona en Switch 2)'}</p>
+      <p class="d-dev">${esc(g.dev ?? 'Estudio sin confirmar')} para ${platformText(g)}</p>
       <ul class="d-stats">
-        <li><b>${g.year}</b><span>Año</span></li>
-        <li><b data-to="${g.players}">${g.players}</b><span>${g.players === 1 ? 'Jugador' : 'Jugadores'}</span></li>
-        <li><b data-to="${g.hours}" data-fmt="h">~${g.hours} h</b><span>Duración</span></li>
-        <li><b data-to="${g.score}">${g.score}</b><span>Nota</span></li>
+        <li><b>${g.year ?? '—'}</b><span>${g.year ? 'Año' : 'Sin fecha'}</span></li>
+        ${stat(g.players, g.players === 1 ? 'Jugador' : 'Jugadores')}
+        ${stat(g.hours, 'Duración', 'h')}
+        ${stat(g.score, 'Nota')}
       </ul>
-      <p class="d-blurb">${esc(g.blurb)}</p>
-      <div class="d-genres">${g.genres.map(x => `<button class="chip" type="button" data-genre="${esc(x)}" aria-label="Ver juegos de ${esc(x)}">${esc(x)}</button>`).join('')}</div>
+      <p class="d-blurb${g.blurb ? '' : ' is-loading'}">${g.blurb ? esc(g.blurb) : ''}</p>
+      <div class="d-genres">${(g.genres ?? []).map(x => `<button class="chip" type="button" data-genre="${esc(x)}" aria-label="Ver juegos de ${esc(x)}">${esc(x)}</button>`).join('')}</div>
       <div class="d-actions">${ACTIONS.map(a => {
         const on = pressed(a.key);
         return `<button class="act" type="button" data-act="${a.key}" aria-pressed="${on}" data-on="${a.on}" data-off="${a.off}">${ICONS[a.key]}<span>${on ? a.on : a.off}</span></button>`;
       }).join('')}</div>
-      ${similar.length ? `<section class="d-similar"><h3>Si te gusta, prueba</h3><ul>${similar.map(s => `<li><button type="button" data-open="${s.id}" aria-label="${esc(s.title)}">${coverHTML(s, 'sm')}<span class="n" aria-hidden="true">${esc(s.title)}</span></button></li>`).join('')}</ul></section>` : ''}
+      <section class="d-similar" hidden></section>
       </div></div></div></div>`;
   }
 
-  function openDetail(id, from) {
-    const g = byId.get(id);
+  // Lo que tarda en llegar (descripción, imagen grande, parecidos) se rellena con la ficha ya abierta
+  function fillDetail(g) {
+    const id = g.id;
+    const body = $('sheetBody');
+    Promise.resolve(g.blurb == null && catalog.mode === 'remote' ? catalog.get(id) : g).then(full => {
+      if (openId !== id) return;
+      const p = body.querySelector('.d-blurb');
+      p.classList.remove('is-loading');
+      p.textContent = full?.blurb || 'Todavía no hay descripción de este juego.';
+      if (full?.art && !COVERS[id]) {
+        const img = new Image();
+        img.onload = () => { if (openId === id) body.querySelector('.d-art').innerHTML = artImg(full.art); };
+        img.src = artSrc(full.art, '720p');
+      }
+    }).catch(() => {});
+    catalog.similar(g).then(list => {
+      if (openId !== id || !list.length) return;
+      const sec = body.querySelector('.d-similar');
+      sec.innerHTML = `<h3>Si te gusta, prueba</h3><ul>${list.map(o => `<li><button type="button" data-open="${esc(o.id)}" aria-label="${esc(o.title)}">${coverHTML(o, 'sm')}<span class="n" aria-hidden="true">${esc(o.title)}</span></button></li>`).join('')}</ul>`;
+      sec.hidden = false;
+      markLoaded();
+      if (motionOn()) sec.querySelectorAll('li').forEach((li, i) => rise(li)?.effect.updateTiming({ delay: i * 50 }));
+    }).catch(() => {});
+  }
+
+  async function openDetail(id, from) {
+    id = String(id);
+    const g = catalog.peek(id) ?? await catalog.get(id).catch(() => null);
     if (!g) return;
     openId = id;
     const body = $('sheetBody');
@@ -234,6 +328,7 @@ export function startApp({ store, sound }) {
       enterSheet(body);
       sound.play('tick');
     }
+    fillDetail(g);
     body.querySelectorAll('.d-stats b[data-to]').forEach((b, i) => setTimeout(() =>
       countUp(b, Number(b.dataset.to), { duration: 700, format: v => (b.dataset.fmt === 'h' ? `~${v} h` : String(v)) }), wait + 220 + i * 60));
     sheet.querySelector('[data-close]').focus({ preventScroll: true });
@@ -246,7 +341,7 @@ export function startApp({ store, sound }) {
     sheet.classList.remove('is-open');
     sound.play('close');
     const done = () => {
-      closing = false; sheet.close(); openId = null; render({ animate: false });
+      closing = false; sheet.close(); openId = null; refreshMarks();
       if (view === 'home') { home.render(); home.focus(); } else restoreFocus();
     };
     closeWindow(sheet, done);
@@ -299,12 +394,15 @@ export function startApp({ store, sound }) {
   const tray = $('tray');
   let trayIds = [];
   function renderTray() {
-    const ids = store.compare().filter(id => byId.has(id));
+    const all = store.compare();
+    const missing = all.filter(id => !catalog.peek(id));
+    if (missing.length) catalog.many(missing).then(got => { if (got.length) renderTray(); }).catch(() => {});
+    const ids = all.filter(id => catalog.peek(id));
     const fresh = ids.filter(id => !trayIds.includes(id));
     tray.hidden = ids.length === 0;
     document.body.classList.toggle('has-tray', ids.length > 0);
     const slots = [0, 1].map(i => ids[i]
-      ? `<div class="tray__slot" title="${esc(byId.get(ids[i]).title)}">${coverHTML(byId.get(ids[i]), 'xs')}</div>`
+      ? `<div class="tray__slot" title="${esc(catalog.peek(ids[i]).title)}">${coverHTML(catalog.peek(ids[i]), 'xs')}</div>`
       : '<div class="tray__slot tray__slot--empty"></div>');
     $('traySlots').innerHTML = slots.join('');
     $('compareBtn').disabled = ids.length < 2;
@@ -323,7 +421,7 @@ export function startApp({ store, sound }) {
 
   const dlg = $('compareDlg');
   $('compareBtn').addEventListener('click', () => {
-    const [a, b] = store.compare().map(id => byId.get(id)).filter(Boolean);
+    const [a, b] = store.compare().map(id => catalog.peek(id)).filter(Boolean);
     if (!a || !b) return;
     $('compareBody').innerHTML = compareHTML(a, b);
     dlg.showModal();
@@ -349,8 +447,10 @@ export function startApp({ store, sound }) {
   });
 
   function compareHTML(a, b) {
-    const row = (label, va, vb, better, fmt = v => v, note = '') => {
-      const wa = better && better(va, vb) > 0, wb = better && better(vb, va) > 0;
+    const row = (label, va, vb, better, show = v => v, note = '') => {
+      const fmt = v => (v == null ? '—' : show(v));
+      const known = va != null && vb != null;
+      const wa = known && better && better(va, vb) > 0, wb = known && better && better(vb, va) > 0;
       return `<tr><th scope="row">${label}</th><td class="${wa ? 'win' : ''}">${fmt(va)}${wa && note ? `<small>${note}</small>` : ''}</td><td class="${wb ? 'win' : ''}">${fmt(vb)}${wb && note ? `<small>${note}</small>` : ''}</td></tr>`;
     };
     const diff = (x, y) => x - y;
@@ -363,9 +463,9 @@ export function startApp({ store, sound }) {
         ${row('Jugadores', a.players, b.players, diff, v => `hasta ${v}`, 'Más jugadores')}
         ${row('Duración', a.hours, b.hours, null, v => `~${v} h`)}
         ${row('Año', a.year, b.year, diff, v => v, 'Más reciente')}
-        <tr><th scope="row">Consola</th><td class="txt">${a.platform}</td><td class="txt">${b.platform}</td></tr>
-        <tr><th scope="row">Géneros</th><td class="txt">${esc(a.genres.join(', '))}</td><td class="txt">${esc(b.genres.join(', '))}</td></tr>
-        <tr><th scope="row">Estudio</th><td class="txt">${esc(a.dev)}</td><td class="txt">${esc(b.dev)}</td></tr>
+        <tr><th scope="row">Consola</th><td class="txt">${esc(a.platforms.join(' y '))}</td><td class="txt">${esc(b.platforms.join(' y '))}</td></tr>
+        <tr><th scope="row">Géneros</th><td class="txt">${esc(a.genres.join(', ') || '—')}</td><td class="txt">${esc(b.genres.join(', ') || '—')}</td></tr>
+        <tr><th scope="row">Estudio</th><td class="txt">${esc(a.dev ?? '—')}</td><td class="txt">${esc(b.dev ?? '—')}</td></tr>
       </tbody></table>`;
   }
 
@@ -374,7 +474,9 @@ export function startApp({ store, sound }) {
     if (rolling || !current.length) return;
     rolling = true;
     const tiles = [...grid.querySelectorAll('.tile')];
-    const pick = Math.floor(Math.random() * tiles.length);
+    // Con más juegos de los cargados, el elegido sale de todo el catálogo filtrado
+    const picking = state.tab === 'all' && total > current.length ? catalog.random(state).catch(() => null) : Promise.resolve(null);
+    const guess = tiles[Math.floor(Math.random() * tiles.length)];
     if (!reduced() && tiles.length > 1) {
       const visible = tiles.filter(t => { const r = t.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; });
       const pool = visible.length > 1 ? visible : tiles;
@@ -391,7 +493,10 @@ export function startApp({ store, sound }) {
         delay *= 1.15;
       }
       prev?.classList.remove('is-picked');
-      const final = tiles[pick];
+    }
+    const chosen = await picking;
+    const final = chosen ? tiles.find(t => t.dataset.id === chosen.id) : guess;
+    if (!reduced() && final) {
       final.classList.add('is-picked');
       final.scrollIntoView({ block: 'center', behavior: 'smooth' });
       sound.play('pop');
@@ -402,7 +507,7 @@ export function startApp({ store, sound }) {
       final.classList.remove('is-picked');
     }
     rolling = false;
-    openDetail(tiles[pick].dataset.id, tiles[pick]);
+    openDetail(chosen?.id ?? guess.dataset.id, final);
   }
   $('randomBtn').addEventListener('click', rollRandom);
 
@@ -542,7 +647,8 @@ export function startApp({ store, sound }) {
   }
 
   const home = initHome({
-    store, sound,
+    store, sound, catalog,
+    total: () => (catalogTotal ? num(catalogTotal) : ''),
     actions: {
       open: (id, el) => openDetail(id, el),
       catalog: tab => runApp(tab),

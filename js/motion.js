@@ -57,9 +57,10 @@ export async function switchView(prev, next, swap) {
 }
 
 let revealer = null;
-export function enterTiles(tiles, { delay = 0, step = 14, max = 18, fast = false } = {}) {
+// append: las casillas se añaden a las que ya hay; las que esperaban siguen esperando su turno
+export function enterTiles(tiles, { delay = 0, step = 14, max = 18, fast = false, append = false } = {}) {
   if (!motionOn()) return;
-  revealer?.disconnect();
+  if (!append) { revealer?.disconnect(); revealer = null; }
   const vh = window.innerHeight;
   const now = [], later = [];
   for (const t of tiles) (t.getBoundingClientRect().top < vh ? now : later).push(t);
@@ -71,7 +72,7 @@ export function enterTiles(tiles, { delay = 0, step = 14, max = 18, fast = false
   });
   // Las de más abajo entran saltando cuando llegan a la pantalla.
   if (!later.length || !('IntersectionObserver' in window)) return;
-  revealer = new IntersectionObserver(entries => {
+  revealer ??= new IntersectionObserver(entries => {
     let n = 0;
     for (const e of entries) {
       if (!e.isIntersecting) continue;

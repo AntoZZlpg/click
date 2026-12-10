@@ -66,3 +66,14 @@ test('cardHTML is the game card: grey for Switch, red for Switch 2, with the cov
   assert.match(a, /class="gcard__label"/);
   assert.ok(a.includes(coverHTML(one, 'xs')), 'the label shows the cover');
 });
+
+test('a game from the catalog shows its IGDB cover, sharp on retina screens', () => {
+  const g = { id: '119388', title: 'Zelda', platform: 'Switch 2', platforms: ['Switch 2'], cover: 'co5vmg', color: '#3A5A8C', accent: '#F2C14E', motif: 'triangle' };
+  const html = coverHTML(g, 'sm');
+  assert.match(html, /cover--photo/);
+  assert.match(html, /src="https:\/\/images\.igdb\.com\/igdb\/image\/upload\/t_cover_big\/co5vmg\.webp"/);
+  assert.match(html, /srcset="[^"]*t_cover_big_2x\/co5vmg\.webp 2x"/);
+  assert.match(html, /cover__badge/, 'Switch 2 only: red badge');
+  // Sin carátula: la portada diseñada, como siempre
+  assert.doesNotMatch(coverHTML({ ...g, cover: null }, 'sm'), /<img/);
+});

@@ -402,6 +402,16 @@ kbd { font-family: inherit; }
 .btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .btn--light { background: #fff; color: #2D2D30; }
 
+/* ---------- Cargar más y aviso sin conexión ---------- */
+.more { display: flex; margin: 8px auto 32px; }
+.more[hidden] { display: none; }
+.offline-note { margin: 0 0 24px; max-width: 62ch; font-size: var(--fs-sm); color: var(--ink-2); }
+.d-blurb.is-loading { min-height: 4.5em; }
+.d-blurb.is-loading::before {
+  content: ''; display: block; height: 0.9em; width: 80%; border-radius: 6px;
+  background: var(--line); box-shadow: 0 1.5em 0 var(--line);
+}
+
 /* ---------- Pie (barra de botones) ---------- */
 .hints {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 28px;

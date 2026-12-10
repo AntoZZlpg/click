@@ -1,20 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { rowGames, pushRecent } from '../js/home.js';
-import { GAMES } from '../js/data.js';
 
-test('row shows 12 games, best rated first when nothing was opened', () => {
-  const row = rowGames([]);
+const g = id => ({ id, title: `Juego ${id}` });
+const featured = Array.from({ length: 14 }, (_, i) => g(`f${i}`));
+
+test('row shows 12 games: the featured ones when nothing was opened', () => {
+  const row = rowGames([], featured);
   assert.equal(row.length, 12);
-  const best = Math.max(...GAMES.map(g => g.score));
-  assert.equal(row[0].score, best);
-  for (let i = 1; i < row.length; i++) assert.ok(row[i - 1].score >= row[i].score);
+  assert.deepEqual(row.slice(0, 2).map(x => x.id), ['f0', 'f1']);
 });
 
-test('recently opened games come first, without duplicates, unknown ids ignored', () => {
-  const row = rowGames(['celeste', 'nope', 'hades', 'celeste']);
-  assert.deepEqual(row.slice(0, 2).map(g => g.id), ['celeste', 'hades']);
-  assert.equal(new Set(row.map(g => g.id)).size, 12);
+test('recently opened games come first, without duplicates', () => {
+  const row = rowGames([g('celeste'), g('hades'), g('celeste'), g('f0')], featured);
+  assert.deepEqual(row.slice(0, 3).map(x => x.id), ['celeste', 'hades', 'f0']);
+  assert.equal(new Set(row.map(x => x.id)).size, 12);
 });
 
 test('pushRecent moves a game to the front and keeps at most 12', () => {

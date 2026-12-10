@@ -1,6 +1,7 @@
 // Portadas: la carátula real cuando la hay; si no, una portada diseñada
 // con el color del juego, un motivo geométrico y tipografía.
 import { COVERS } from './covers.js';
+import { coverSrc } from './catalog.js';
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export function coverTitle(title) {
@@ -28,10 +29,11 @@ const MOTIFS = {
 };
 
 export function coverHTML(game, size = 'sm') {
-  const photo = COVERS[game.id];
+  // Carátula: la foto que viene con la web o, si no, la de IGDB a la resolución justa
+  const photo = COVERS[game.id] ? { src: COVERS[game.id].file, srcset: '' } : game.cover ? coverSrc(game.cover, size) : null;
   if (photo) {
     return `<div class="cover cover--${size} cover--photo" style="--c:${game.color}" aria-hidden="true">
-  <img class="cover__img" src="${photo.file}" alt="" loading="lazy" decoding="async" draggable="false">
+  <img class="cover__img" src="${photo.src}"${photo.srcset ? ` srcset="${photo.srcset}"` : ''} alt="" loading="lazy" decoding="async" draggable="false">
   <span class="cover__glare"></span>
   ${game.platform === 'Switch 2' ? `<span class="cover__badge" style="--t:#fff;--c:#D62839">2</span>` : ''}
 </div>`;

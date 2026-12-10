@@ -69,3 +69,15 @@ test('allGenres is sorted and unique', () => {
   assert.equal(new Set(gs).size, gs.length);
   assert.deepEqual(gs, [...gs].sort((a, b) => a.localeCompare(b, 'es')));
 });
+
+test('catalog games with missing data (no studio, score or players) still filter and sort', () => {
+  const games = [
+    { id: '1', title: 'Sin datos', dev: null, genres: [], players: null, hours: null, score: null, platform: 'Switch', year: null },
+    { id: '2', title: 'Con datos', dev: 'Estudio', genres: ['Rol'], players: 4, hours: 10, score: 80, platform: 'Switch', year: 2020 },
+  ];
+  assert.deepEqual(filterGames(games, { q: 'null' }), []);
+  assert.deepEqual(filterGames(games, { sort: 'score' }).map(x => x.id), ['2', '1']);
+  assert.deepEqual(filterGames(games, { sort: 'hours' }).map(x => x.id), ['2', '1']);
+  assert.deepEqual(filterGames(games, { sort: 'year' }).map(x => x.id), ['2', '1']);
+  assert.deepEqual(filterGames(games, { players: 2 }).map(x => x.id), ['2']);
+});
