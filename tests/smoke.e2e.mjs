@@ -510,3 +510,21 @@ test('release calendar loads directly from its address', async () => {
   assert.equal(await page.isVisible('.main'), false);
   await ctx.close();
 });
+
+test('no game case sits inside an inline box (Firefox would squash its ring and skip the tilt)', async () => {
+  const { page, ctx } = await open({ view: 'catalog' });
+  const inlineParents = () => [...document.querySelectorAll('.gcase')]
+    .filter(c => c.offsetParent !== null || getComputedStyle(c).position === 'fixed')
+    .map(c => c.parentElement)
+    .filter(p => getComputedStyle(p).display === 'inline')
+    .map(p => p.className);
+  await page.waitForSelector('.tile .gcase');
+  assert.deepEqual([...new Set(await page.evaluate(inlineParents))], []);
+  await page.goto(ORIGIN + '/#lanzamientos');
+  await page.waitForSelector('.rel .gcase');
+  assert.deepEqual([...new Set(await page.evaluate(inlineParents))], []);
+  await page.goto(ORIGIN + '/');
+  await page.waitForSelector('.htile .gcase');
+  assert.deepEqual([...new Set(await page.evaluate(inlineParents))], []);
+  await ctx.close();
+});

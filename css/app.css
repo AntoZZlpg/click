@@ -230,7 +230,8 @@ kbd { font-family: inherit; }
 }
 .tile:focus-visible { outline: none; }
 .tile__frame {
-  position: relative; border-radius: var(--r-tile);
+  /* Es un <span>: sin «block», Firefox no lo inclina y encoge el anillo a una tira. */
+  display: block; position: relative; border-radius: var(--r-tile);
   transform-style: preserve-3d;
   transition: transform 520ms var(--ease-out);
   will-change: transform;
