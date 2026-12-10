@@ -1,6 +1,7 @@
 import { filterGames } from './search.js';
 import { createCatalog, coverSrc, artSrc } from './catalog.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { gameHash, gamePath } from './links.js';
 import { initAccount } from './account-ui.js';
 import { coverHTML, caseHTML, cardHTML, esc } from './cover.js';
 import { initBackdrop } from './backdrop.js';
@@ -32,9 +33,7 @@ const ACTIONS = [
 ];
 
 const PAGE = 48;
-// Enlace propio de cada juego: #juego/7346-the-legend-of-zelda-breath-of-the-wild
-const slugify = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
-export const gameHash = g => `#juego/${g.id}-${slugify(g.title)}`;
+// Enlace propio de cada juego: #juego/7346-the-legend-of-zelda-breath-of-the-wild (ver links.js)
 const gameFromHash = h => h.match(/^#juego\/(\d+)/)?.[1] ?? null;
 const num = n => n.toLocaleString('es-ES');
 const platformText = g => (g.platforms?.length > 1 ? 'Switch y Switch 2' : g.platform === 'Switch 2' ? 'Switch 2' : 'Switch (también funciona en Switch 2)');
@@ -373,7 +372,7 @@ export function startApp({ store, sound, catalog: given }) {
   async function copyLink(btn) {
     const g = catalog.peek(openId);
     if (!g) return;
-    const url = location.origin + location.pathname + gameHash(g);
+    const url = location.origin + gamePath(g); // con vista previa al compartir
     try {
       if (navigator.share && matchMedia('(pointer: coarse)').matches) { await navigator.share({ title: g.title, url }); return; }
       await navigator.clipboard.writeText(url);

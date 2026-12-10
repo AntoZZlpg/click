@@ -795,7 +795,7 @@ test('each game has its own link: opening it shows the address, the link opens t
   assert.match(await page.title(), /^Juego de prueba 0/);
   await page.click('#sheet .sheet__link');
   await page.waitForFunction(() => window.__copied);
-  assert.equal(await page.evaluate(() => window.__copied), `${ORIGIN}/#juego/5000-juego-de-prueba-0`);
+  assert.equal(await page.evaluate(() => window.__copied), `${ORIGIN}/juego/5000-juego-de-prueba-0`);
   await page.waitForFunction(() => /copiado/i.test(document.querySelector('#sheet .sheet__link').getAttribute('aria-label')));
   await page.keyboard.press('Escape');
   await page.waitForSelector('#sheet', { state: 'hidden' });

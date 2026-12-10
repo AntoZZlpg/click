@@ -155,11 +155,9 @@ export function createCatalog({ url, key, fetch = globalThis.fetch?.bind(globalT
     return [...new Set(body.map(g => g.name_es || g.name_en))].sort((a, b) => a.localeCompare(b, 'es'));
   }, () => allGenres(LOCAL));
 
-  // Para el inicio: lo más popular de los últimos tres años (sin juegos aún por salir)
+  // Para el inicio: dos de Nintendo por cada uno de otra compañía, de los últimos tres años (ver 0005)
   cat.featured = (n = 12) => either(async () => {
-    const to = today();
-    const from = `${Number(to.slice(0, 4)) - 3}${to.slice(4)}`;
-    const { body } = await rest(`catalog?select=${COLS}&first_release=gte.${from}&first_release=lte.${to}&order=${ORDER.popular}&limit=${n}`);
+    const { body } = await rest(`rpc/featured_games?n=${Number(n)}&day=${today()}&select=${COLS}`);
     return remember(body.map(fromRow));
   }, () => [...LOCAL].sort((a, b) => b.score - a.score).slice(0, n));
 

@@ -102,4 +102,23 @@ do $$ declare n int; begin
 end $$;
 reset role;
 
+-- Portada: de cada tres juegos, dos de Nintendo y uno de otra compañía; solo de los últimos 3 años y ya a la venta
+insert into companies (id, name) values (2, 'Nintendo'), (3, 'Otra Editora');
+insert into games (id, slug, title, first_release, user_count) values
+  (401, 'n1', 'Nintendo A', '2025-06-05', 50), (402, 'n2', 'Nintendo B', '2025-07-17', 40),
+  (403, 't1', 'Port A', '2026-08-28', 1000), (404, 't2', 'Port B', '2026-01-01', 900),
+  (405, 'n3', 'Nintendo futuro', '2027-03-01', 999), (406, 'n4', 'Nintendo viejo', '2020-03-20', 999);
+-- Un clásico relanzado: sus votos vienen del original, así que va detrás de los juegos nuevos
+insert into games (id, slug, title, first_release, user_count, game_type) values (407, 'n5', 'Nintendo clásico', '2026-02-27', 5000, 8);
+insert into game_platforms values (407, 130, '2026-02-27', 'day');
+insert into game_companies values (407, 2, 'publisher');
+insert into game_platforms values (401, 508, '2025-06-05', 'day'), (402, 508, '2025-07-17', 'day'), (403, 508, '2026-08-28', 'day'),
+  (404, 130, '2026-01-01', 'day'), (405, 508, '2027-03-01', 'day'), (406, 130, '2020-03-20', 'day');
+insert into game_companies values (401, 2, 'publisher'), (402, 2, 'publisher'), (405, 2, 'publisher'), (406, 2, 'publisher'), (403, 3, 'publisher'), (404, 3, 'publisher');
+refresh materialized view public.catalog;
+set role anon;
+select pg_temp.ok((select array_agg(id) = '{401,402,403,407,404}' from featured_games(12, '2026-12-10')), 'portada: Nintendo primero, luego de otras; nada futuro ni viejo; los relanzamientos detrás');
+select pg_temp.ok((select count(*) = 2 from featured_games(2, '2026-12-10')), 'portada: respeta el número pedido');
+reset role;
+
 select 'todo bien' as resultado;

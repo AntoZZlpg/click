@@ -146,15 +146,15 @@ test('with no Supabase configured it uses the bundled games straight away', asyn
   assert.ok(r.games.length > 0 && r.games.every(g => g.platform === 'Switch 2'));
 });
 
-test('featured: the most popular games released in the last years, nothing still to come', async () => {
+test('featured: asks the database for the home row (mostly Nintendo, recent, already out)', async () => {
   const fetch = fakeFetch(() => ({ body: [row(1)], total: 1 }));
   const cat = createCatalog({ url: URL_, key: KEY, fetch, today: () => '2026-12-10' });
   const games = await cat.featured(12);
   assert.equal(games.length, 1);
   const u = fetch.calls[0].url;
-  assert.match(u, /first_release=gte\.2023-12-10&first_release=lte\.2026-12-10/);
-  assert.match(u, /order=popularity\.desc/);
-  assert.match(u, /limit=12/);
+  assert.match(u, /\/rest\/v1\/rpc\/featured_games\?/);
+  assert.match(u, /n=12/);
+  assert.match(u, /day=2026-12-10/);
   // Sin conexión: los mejor valorados de la web
   const off = createCatalog({ url: '', key: '' });
   assert.equal((await off.featured(3)).length, 3);

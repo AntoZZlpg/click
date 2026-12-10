@@ -1,0 +1,62 @@
+<!doctype html>
+<!-- Imagen para compartir (assets/social.png) y los iconos. Se genera con tools/make-images.mjs -->
+<html lang="es" data-theme="light">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../css/fonts.css">
+<link rel="stylesheet" href="../css/tokens.css">
+<link rel="stylesheet" href="../css/app.css">
+<style>
+  html, body { margin: 0; }
+  body { width: 1200px; height: 630px; overflow: hidden; background: var(--screen); font-family: var(--font); color: var(--ink); position: relative; }
+  .copy { position: absolute; left: 76px; top: 92px; width: 600px; }
+  .brand { display: flex; align-items: center; gap: 22px; }
+  .brand .mark { gap: 6px; }
+  .brand .mark i { width: 40px; height: 82px; border-radius: 26px 9px 9px 26px; }
+  .brand .mark i + i { border-radius: 9px 26px 26px 9px; }
+  .brand b { font-size: 132px; font-weight: 800; letter-spacing: -0.02em; line-height: 1; }
+  h1 { font-size: 46px; line-height: 1.15; font-weight: 800; margin: 40px 0 18px; }
+  p { font-size: 28px; line-height: 1.35; color: var(--ink-2); margin: 0; font-weight: 700; }
+  .fan { position: absolute; left: 680px; top: 70px; width: 620px; height: 520px; }
+  .fan .gcase { position: absolute; width: 230px; height: 360px; box-shadow: 0 30px 50px -22px rgba(20, 20, 30, .55); }
+  .fan .cover__main { font-size: 26px; }
+  .foot { position: absolute; left: 76px; bottom: 56px; font-size: 22px; font-weight: 700; color: var(--ink-2); }
+  .foot i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--red); margin-right: 10px; }
+  /* Icono */
+  body.icon { width: 512px; height: 512px; background: transparent; }
+  .icon-tile { position: absolute; inset: 0; background: #2D2D30; border-radius: 112px; display: grid; place-items: center; }
+  .icon-tile .mark { gap: 18px; }
+  .icon-tile .mark i { width: 120px; height: 250px; border-radius: 80px 26px 26px 80px; }
+  .icon-tile .mark i + i { border-radius: 26px 80px 80px 26px; }
+  body.icon.full .icon-tile { border-radius: 0; }
+</style>
+</head>
+<body>
+<script type="module">
+  import { caseHTML } from '../js/cover.js';
+  const mode = new URLSearchParams(location.search).get('mode');
+  if (mode === 'icon' || mode === 'icon-full') {
+    document.body.className = mode === 'icon' ? 'icon' : 'icon full';
+    document.body.innerHTML = '<div class="icon-tile"><span class="mark"><i></i><i></i></span></div>';
+  } else {
+    const cases = [
+      ['Aventura', '#2F6F5E', '#E8D27A', 'wave', 'Switch 2'],
+      ['Carreras', '#D7263D', '#F5E663', 'circle', 'Switch 2'],
+      ['Puzles', '#14213D', '#FCA311', 'star', 'Switch'],
+      ['Fiesta', '#5B3A8E', '#FF8FAB', 'dots', 'Switch'],
+    ].map(([title, color, accent, motif, platform]) => ({ id: title, title, color, accent, motif, platform }));
+    const spots = [[-10, 125, -9], [165, 70, -3], [340, 45, 4], [515, 95, 11]];
+    document.body.innerHTML = `
+      <div class="copy">
+        <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i></span><b>CLICK!</b></div>
+        <h1>Todos los juegos de Switch y Switch&nbsp;2, en un buscador.</h1>
+        <p>Guarda favoritos, compara juegos y mira qué sale cada mes.</p>
+      </div>
+      <div class="fan">${cases.map((g, i) => `<div style="position:absolute;left:${spots[i][0]}px;top:${spots[i][1]}px;transform:rotate(${spots[i][2]}deg)">${caseHTML(g, 'md')}</div>`).join('')}</div>
+      <div class="foot"><i></i>Web de fans, gratis y sin anuncios</div>`;
+  }
+  await document.fonts.ready;
+  document.documentElement.dataset.done = '1';
+</script>
+</body>
+</html>
