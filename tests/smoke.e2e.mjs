@@ -589,7 +589,8 @@ function fakeSupabase(n = 100) {
     hours_main: i % 5 ? 10 : null, modes: [], platforms: i % 2 ? ['switch'] : ['switch', 'switch-2'],
     genres: ['Aventura'], developer: i % 6 ? 'Estudio Falso' : null, popularity: n - i,
   }));
-  const asked = [];
+  const asked = [], writes = [];
+  const account = { rows: [{ game_id: 5001, fav: true, own: false, done: false }], coins: 7 };
   const handler = async route => {
     const u = new URL(route.request().url());
     const p = u.searchParams;
@@ -598,8 +599,35 @@ function fakeSupabase(n = 100) {
       status: 200, contentType: 'application/json', body: JSON.stringify(body),
       headers: { 'content-range': `${off}-${off + body.length - 1}/${total}`, 'access-control-allow-origin': '*', 'access-control-expose-headers': 'content-range' },
     });
-    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET' } });
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST, PATCH, DELETE' } });
+    const cors = { 'access-control-allow-origin': '*' };
+    const body = req.postData() ? JSON.parse(req.postData()) : null;
+    if (u.pathname.startsWith('/auth/v1/') || req.method() !== 'GET') writes.push({ method: req.method(), path: u.pathname, search: u.search, body });
+    if (u.pathname === '/auth/v1/otp') return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: '{}' });
+    // Enlace del correo (PKCE): el código solo vale si llega con el verificador guardado al pedirlo
+    if (u.pathname === '/auth/v1/token' && p.get('grant_type') === 'pkce') {
+      if (body?.auth_code !== 'abc' || !body?.code_verifier) return route.fulfill({ status: 400, headers: cors, contentType: 'application/json', body: JSON.stringify({ code: 400, error_code: 'flow_state_not_found', msg: 'invalid flow state' }) });
+      body.email = 'ana@example.com';
+    } else if (u.pathname === '/auth/v1/verify' && body?.token !== '123456') {
+      return route.fulfill({ status: 403, headers: cors, contentType: 'application/json', body: JSON.stringify({ code: 403, error_code: 'otp_expired', msg: 'Token has expired or is invalid' }) });
+    }
+    if (u.pathname === '/auth/v1/verify' || u.pathname === '/auth/v1/token') {
+      const now = Math.floor(Date.now() / 1000);
+      const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+      const user = { id: '00000000-0000-4000-8000-000000000001', aud: 'authenticated', role: 'authenticated', email: body.email, app_metadata: {}, user_metadata: {}, created_at: new Date().toISOString() };
+      const access_token = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: user.id, exp: now + 3600, iat: now, role: 'authenticated', email: body.email, aud: 'authenticated', session_id: 's1' })}.firma`;
+      return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ access_token, token_type: 'bearer', expires_in: 3600, expires_at: now + 3600, refresh_token: 'r1', user }) });
+    }
+    if (u.pathname === '/auth/v1/logout') return route.fulfill({ status: 204, headers: cors });
+    if (u.pathname.startsWith('/auth/v1/')) return route.fulfill({ status: 404, headers: cors, contentType: 'application/json', body: '{}' });
     const path = u.pathname.replace('/rest/v1/', '');
+    if (req.method() !== 'GET') return route.fulfill({ status: path.startsWith('rpc/') ? 200 : 201, headers: cors, contentType: 'application/json', body: path.startsWith('rpc/') ? 'null' : '[]' });
+    if (path === 'user_games') return json(account.rows);
+    if (path === 'profiles') {
+      const one = /vnd\.pgrst\.object/.test(req.headers().accept ?? '');
+      return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify(one ? { coins: account.coins } : [{ coins: account.coins }]) });
+    }
     if (path === 'genres') return json([{ name_es: 'Aventura', name_en: 'Adventure' }]);
     if (path === 'games') return json([{ summary_en: null, blurb_es: 'Una descripción traída de la base de datos.', artwork_ids: [], screenshot_ids: [], hours_complete: null }]);
     let list = rows;
@@ -610,7 +638,7 @@ function fakeSupabase(n = 100) {
     const off = Number(p.get('offset') ?? 0), lim = Number(p.get('limit') ?? list.length);
     return json(list.slice(off, off + lim), list.length, off);
   };
-  return { handler, asked };
+  return { handler, asked, writes };
 }
 
 test('with the full catalog online: pages of 48, missing data shown as a dash, detail text loads afterwards', async () => {
@@ -642,6 +670,107 @@ test('with the full catalog online: pages of 48, missing data shown as a dash, d
   await page.fill('#q', 'prueba 7');
   await page.waitForFunction(() => document.querySelectorAll('.tile').length === 11);
   assert.ok(fake.asked.some(a => a.startsWith('/rest/v1/rpc/search_games')));
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('account: sign in with an emailed code, lists join the account, changes are saved, the account can be deleted', async () => {
+  const fake = fakeSupabase(100);
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  await serve(ctx, { supabase: fake.handler });
+  await ctx.addInitScript(() => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('click.booted', 'true'); localStorage.setItem('click.done', '["5002"]'); } });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto(ORIGIN + '/#juegos');
+  await page.waitForSelector('.tile[data-id="5000"]');
+  await page.click('#userBtn');
+  await page.waitForSelector('#acctDlg[open] #acctEmail:not([hidden])');
+  // Solo se ve un paso cada vez
+  assert.equal(await page.isVisible('#acctCode'), false);
+  assert.equal(await page.isVisible('#acctIn'), false);
+  // Sin las dos casillas no se envía nada
+  await page.fill('#acctEmail input[type="email"]', 'ana@example.com');
+  await page.click('#acctEmail button[type="submit"]');
+  await page.waitForTimeout(200);
+  assert.equal(fake.writes.filter(w => w.path === '/auth/v1/otp').length, 0);
+  await page.check('#acctAge');
+  await page.check('#acctPrivacy');
+  await page.click('#acctEmail button[type="submit"]');
+  await page.waitForSelector('#acctCode:not([hidden])');
+  const otp = fake.writes.find(w => w.path === '/auth/v1/otp');
+  assert.equal(otp.body.email, 'ana@example.com');
+  assert.equal(otp.body.data.mayor_14, true);
+  assert.match(await page.textContent('#acctCode'), /ana@example\.com/);
+  // Código equivocado: se dice claramente
+  await page.fill('#acctCode input', '000000');
+  await page.click('#acctCode button[type="submit"]');
+  await page.waitForFunction(() => /no vale|caducado/.test(document.querySelector('#acctCode [role="status"]').textContent));
+  await page.fill('#acctCode input', '123456');
+  await page.click('#acctCode button[type="submit"]');
+  await page.waitForSelector('#acctIn:not([hidden])');
+  assert.match(await page.textContent('#acctIn'), /ana@example\.com/);
+  // Lo de la cuenta llega a este aparato y lo de este aparato sube a la cuenta
+  await page.waitForFunction(() => document.querySelector('[data-count="fav"]').textContent === '1');
+  assert.equal(await page.textContent('#coinsN'), '7');
+  await page.waitForFunction(() => true);
+  assert.ok(fake.writes.some(w => w.path === '/rest/v1/user_games' && w.method === 'POST' && JSON.stringify(w.body).includes('"game_id":5002') && JSON.stringify(w.body).includes('"done":true')));
+  assert.match(await page.getAttribute('#userBtn', 'aria-label'), /ana@example\.com/);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#acctDlg', { state: 'hidden' });
+  assert.match(page.url(), /#juegos$/, 'Esc closes the window without leaving the catalog');
+  // Al volver a la web sigues dentro
+  await page.reload();
+  await page.waitForFunction(() => /ana@example\.com/.test(document.getElementById('userBtn').getAttribute('aria-label')));
+  await page.waitForSelector('.tile[data-id="5000"]');
+  // Un cambio nuevo se guarda solo
+  await page.click('.tile[data-id="5000"]');
+  await page.waitForSelector('#sheet[open] [data-act="fav"]');
+  await page.click('#sheet [data-act="fav"]');
+  await page.waitForFunction(() => true);
+  await page.waitForTimeout(700);
+  assert.ok(fake.writes.some(w => w.path === '/rest/v1/user_games' && JSON.stringify(w.body).includes('"game_id":5000') && JSON.stringify(w.body).includes('"fav":true')));
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#sheet', { state: 'hidden' });
+  // Borrar la cuenta: pide confirmación y deja las listas en este aparato
+  await page.click('#userBtn');
+  await page.waitForSelector('#acctIn:not([hidden])');
+  await page.click('#acctIn summary');
+  await page.click('#acctDel');
+  await page.waitForSelector('#acctEmail:not([hidden])');
+  assert.ok(fake.writes.some(w => w.path === '/rest/v1/rpc/delete_my_account'));
+  assert.match(await page.textContent('#acctDlg [role="status"]:not(:empty)'), /borrad/i);
+  assert.equal(await page.textContent('[data-count="fav"]'), '2');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('account: the link in the email brings you back signed in, and a stale link says so', async () => {
+  const fake = fakeSupabase(100);
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  await serve(ctx, { supabase: fake.handler });
+  await ctx.addInitScript(() => localStorage.setItem('click.booted', 'true'));
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto(ORIGIN + '/#juegos');
+  await page.click('#userBtn');
+  await page.fill('#acctEmail input[type="email"]', 'ana@example.com');
+  await page.check('#acctAge');
+  await page.check('#acctPrivacy');
+  await page.click('#acctEmail button[type="submit"]');
+  await page.waitForSelector('#acctCode:not([hidden])');
+  const otp = fake.writes.find(w => w.path === '/auth/v1/otp');
+  assert.ok(otp.body.code_challenge, 'asks for a PKCE link');
+  // El correo trae un enlace de vuelta a la web
+  await page.goto(ORIGIN + '/?code=abc#juegos');
+  await page.waitForSelector('#acctDlg[open] #acctIn:not([hidden])');
+  assert.match(await page.textContent('#acctWho'), /ana@example\.com/);
+  assert.equal(new URL(page.url()).search, '', 'the code is taken out of the address');
+  assert.match(page.url(), /#juegos$/);
+  // Un enlace caducado se explica
+  await page.goto(ORIGIN + '/?error=access_denied&error_description=Email+link+is+invalid+or+has+expired#juegos');
+  await page.waitForFunction(() => /caducado/.test(document.querySelector('#acctDlg[open] #acctEmail [role="status"]')?.textContent ?? ''));
   assert.deepEqual(errors, []);
   await ctx.close();
 });

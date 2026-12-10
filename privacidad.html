@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacidad · CLICK!</title>
+<meta name="description" content="Qué datos guarda CLICK!, para qué y cómo borrarlos.">
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/tokens.css">
+<style>
+  body { margin: 0; font-family: var(--font); background: var(--screen); color: var(--ink); line-height: 1.6; }
+  main { max-width: 68ch; margin: 0 auto; padding: 40px 20px 64px; }
+  a { color: inherit; font-weight: 700; }
+  .back { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; text-decoration: none; }
+  .mark { display: inline-flex; gap: 2px; }
+  .mark i { display: block; width: 9px; height: 18px; background: var(--red); border-radius: 6px 2px 2px 6px; }
+  .mark i + i { background: var(--blue); border-radius: 2px 6px 6px 2px; }
+  h1 { font-size: 2rem; line-height: 1.15; margin: 24px 0 8px; }
+  h2 { font-size: 1.2rem; margin: 32px 0 6px; }
+  p, li { color: var(--ink); }
+  .meta { color: var(--ink-2); margin: 0; }
+  ul { padding-left: 1.2em; }
+  .todo { background: #FFE9A8; color: #2D2D30; padding: 0 4px; border-radius: 4px; }
+</style>
+<script>
+  try { var t = JSON.parse(localStorage.getItem('click.theme')); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+</head>
+<body>
+<main>
+  <a class="back" href="./"><span class="mark" aria-hidden="true"><i></i><i></i></span> Volver a CLICK!</a>
+  <h1>Privacidad</h1>
+  <p class="meta">Última actualización: 10 de diciembre de 2026</p>
+
+  <p>CLICK! es una web de fans para buscar juegos de Switch y Switch 2. No tiene relación con Nintendo, no lleva publicidad y no gana dinero. Aquí te contamos qué datos se guardan, por qué y cómo borrarlos.</p>
+
+  <h2>Quién se encarga</h2>
+  <p>CLICK! es un proyecto personal. Para cualquier duda sobre tus datos puedes escribir a <span class="todo" id="contacto">correo de contacto pendiente</span>.</p>
+
+  <h2>Si no creas cuenta</h2>
+  <p>Tus favoritos, los juegos que tienes o has terminado, tus monedas y tus preferencias (tema, sonido, animaciones) se guardan solo en tu navegador. No salen de tu dispositivo y puedes borrarlos borrando los datos del sitio en tu navegador.</p>
+  <p>No usamos cookies de publicidad ni de seguimiento, ni herramientas de analítica.</p>
+
+  <h2>Si creas una cuenta</h2>
+  <p>La cuenta sirve para llevar tus listas y tus monedas a cualquier dispositivo. Para ello guardamos:</p>
+  <ul>
+    <li>Tu correo electrónico, para enviarte el código de acceso.</li>
+    <li>Que confirmaste tener 14 años o más y la fecha en que aceptaste esta política.</li>
+    <li>Tus listas (favoritos, lo tengo, terminados) y tus monedas.</li>
+    <li>Datos técnicos de la sesión que guarda el servicio de cuentas (por ejemplo, la fecha de tu último acceso).</li>
+  </ul>
+  <p>Lo hacemos porque tú lo pides al crear la cuenta (base legal: tu consentimiento). Puedes retirarlo cuando quieras borrando la cuenta.</p>
+  <p>Hace falta tener <strong>14 años o más</strong> para crear una cuenta, que es la edad que fija la ley española para dar el consentimiento uno mismo.</p>
+
+  <h2>Cuánto tiempo</h2>
+  <p>Mientras tengas la cuenta. Si la borras desde «Tu cuenta», se borran al momento tu correo, tus listas y tus monedas. Las listas que tengas en tu dispositivo se quedan ahí.</p>
+
+  <h2>Quién más interviene</h2>
+  <ul>
+    <li><strong>Supabase</strong> guarda las cuentas y el catálogo de juegos en servidores de la Unión Europea (Irlanda).</li>
+    <li>Las portadas e imágenes de los juegos se cargan desde <strong>IGDB</strong> (images.igdb.com, de Twitch), que recibe tu dirección IP al pedir cada imagen, como cualquier web que muestra una imagen.</li>
+    <li>El alojamiento de la web también recibe tu dirección IP para poder enseñarte las páginas.</li>
+  </ul>
+  <p>No vendemos ni cedemos tus datos a nadie más.</p>
+
+  <h2>Tus derechos</h2>
+  <p>Puedes pedir ver, corregir, llevarte o borrar tus datos, y oponerte a su uso. Borrar la cuenta lo puedes hacer tú mismo desde «Tu cuenta». Para lo demás, escríbenos al correo de arriba. Si crees que no hemos tratado bien tus datos, puedes reclamar ante la <a href="https://www.aepd.es" rel="noopener">Agencia Española de Protección de Datos</a>.</p>
+
+  <h2>Los juegos</h2>
+  <p>Los datos de los juegos vienen de <a href="https://www.igdb.com" rel="noopener">IGDB</a>. Los nombres e imágenes de los juegos pertenecen a sus dueños.</p>
+</main>
+</body>
+</html>

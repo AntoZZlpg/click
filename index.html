@@ -6,9 +6,8 @@
 <title>CLICK! — Buscador de juegos</title>
 <meta name="claude:search" content="Web de fans para buscar juegos de Switch y Switch 2. Abre con un menú de inicio al estilo de la consola: fila de juegos en su caja de plástico con el nombre encima, botones redondos de atajos, perfil y batería. Iconos de mando, estrellas y monedas flotan por el fondo y se pueden tocar para ganar monedas. Catálogo de cajas de juego con filtros por consola, género y jugadores. Guarda favoritos, marca los que tienes o has terminado y compara dos juegos cara a cara. Portadas reales de los 70 juegos y al tocar un juego, su caja vuela al centro y se abre: la hoja con la información queda a la izquierda y el cartucho en su bandeja a la derecha. Calendario de próximos lanzamientos de Switch 2 por meses, con cuenta atrás, destacados y estrella para los que esperas. Estética de menú de consola con mandos rojo y azul, arranque animado, entrada en cascada, casillas que saltan al hacer scroll, portadas que se inclinan en 3D, confeti de estrellas y cursor de mano de mando que vibra; botón para activar o reducir las animaciones.">
 <meta name="description" content="Web de fans para buscar juegos de Switch y Switch 2, guardar favoritos y comparar.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700;800&display=swap">
+<link rel="preload" href="assets/fonts/m-plus-rounded-1c-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/fonts.css">
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/boot.css">
@@ -69,11 +68,10 @@
   <div class="app" id="app">
     <header class="bar">
       <div class="bar__left">
-      <button class="avatar" id="userBtn" type="button" aria-label="Perfil: Invitado" aria-describedby="userTip">
+      <button class="avatar" id="userBtn" type="button" aria-label="Tu cuenta: sin entrar" aria-haspopup="dialog">
         <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="24" fill="var(--red)"/><circle cx="24" cy="19" r="8" fill="#fff"/><path d="M10 40c2.5-7.5 8-11 14-11s11.5 3.5 14 11" fill="#fff"/></svg>
       </button>
-      <span class="avatar__tip" id="userTip" role="status" hidden>Invitado. Toca los iconos que flotan en el fondo para ganar monedas. Pronto podrás crear tu cuenta y llevar tus juegos a cualquier dispositivo.</span>
-      <span class="coins" id="coins" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#FFC42E"/><circle cx="12" cy="12" r="7.2" fill="none" stroke="#E09B00" stroke-width="1.4"/><rect x="10.6" y="7" width="2.8" height="10" rx="1.4" fill="#fff" opacity=".75"/></svg><b id="coinsN">0</b><span class="sr-only"> monedas</span></span>
+            <span class="coins" id="coins" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#FFC42E"/><circle cx="12" cy="12" r="7.2" fill="none" stroke="#E09B00" stroke-width="1.4"/><rect x="10.6" y="7" width="2.8" height="10" rx="1.4" fill="#fff" opacity=".75"/></svg><b id="coinsN">0</b><span class="sr-only"> monedas</span></span>
       <a class="logo" href="#" id="homeLink" aria-label="CLICK!, volver al inicio">
         <span class="mark" aria-hidden="true"><i></i><i></i></span>
         <span class="logo__word">CLICK!</span>
@@ -244,6 +242,44 @@
     </button>
   </div>
   <div class="compare__body" id="compareBody"></div>
+</dialog>
+
+<dialog class="compare acct" id="acctDlg" aria-labelledby="acctTitle">
+  <div class="compare__head">
+    <h2 id="acctTitle">Tu cuenta</h2>
+    <button class="icon-btn" type="button" data-close aria-label="Cerrar">
+      <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+  <div class="compare__body acct__body">
+    <form id="acctEmail" novalidate>
+      <p class="acct__lead">Guarda tus favoritos, los juegos que tienes y los que has terminado, y encuéntralos en cualquier dispositivo. Sin contraseña: te mandamos un correo para entrar.</p>
+      <label class="field"><span>Correo electrónico</span><input type="email" name="email" required autocomplete="email" inputmode="email" spellcheck="false"></label>
+      <label class="tick"><input type="checkbox" id="acctAge" required><span>Tengo 14 años o más</span></label>
+      <label class="tick"><input type="checkbox" id="acctPrivacy" required><span>He leído la <a href="privacidad.html" target="_blank" rel="noopener">política de privacidad</a></span></label>
+      <button class="btn" type="submit">Enviarme el correo</button>
+      <p class="acct__msg" role="status"></p>
+    </form>
+    <form id="acctCode" novalidate hidden>
+      <p class="acct__lead">Te hemos mandado un correo a <b id="acctTo"></b>. Pulsa el enlace que trae, o escribe aquí el código si viene uno. Dura una hora. Si no lo ves, mira en la carpeta de spam.</p>
+      <label class="field"><span>Código</span><input name="code" required inputmode="numeric" autocomplete="one-time-code" maxlength="8" spellcheck="false"></label>
+      <div class="acct__row">
+        <button class="btn" type="submit">Entrar</button>
+        <button class="btn btn--quiet" type="button" id="acctBack">Usar otro correo</button>
+      </div>
+      <p class="acct__msg" role="status"></p>
+    </form>
+    <div id="acctIn" hidden>
+      <p class="acct__lead">Has entrado como <b id="acctWho"></b>. Tus listas y tus monedas se guardan en tu cuenta.</p>
+      <button class="btn" type="button" id="acctOut">Cerrar sesión</button>
+      <details class="acct__danger">
+        <summary>Borrar mi cuenta</summary>
+        <p>Se borran tu cuenta y todo lo guardado en ella. Las listas de este dispositivo se quedan.</p>
+        <button class="btn btn--danger" type="button" id="acctDel">Borrar mi cuenta para siempre</button>
+      </details>
+      <p class="acct__msg" role="status"></p>
+    </div>
+  </div>
 </dialog>
 
 <div class="hand" id="hand" popover="manual" aria-hidden="true">

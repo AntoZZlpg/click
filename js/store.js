@@ -6,6 +6,7 @@ function defaultStorage() {
 
 export function createStore(storage = defaultStorage()) {
   const mem = new Map();
+  const listeners = new Set();
 
   function read(key, fallback) {
     if (mem.has(key)) return mem.get(key);
@@ -20,6 +21,7 @@ export function createStore(storage = defaultStorage()) {
 
   function write(key, val) {
     mem.set(key, val);
+    for (const fn of listeners) { try { fn(key, val); } catch (err) { console.error(err); } }
     try { storage?.setItem(PREFIX + key, JSON.stringify(val)); } catch { /* sin persistencia */ }
   }
 
@@ -55,6 +57,8 @@ export function createStore(storage = defaultStorage()) {
       write('ids', 2);
       return true;
     },
+    // Avisa de cada cambio (lo usa la cuenta para guardar en la nube); devuelve cómo dejar de escuchar
+    onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     get: (key, fallback) => read(key, fallback),
     set: (key, val) => write(key, val),
   };

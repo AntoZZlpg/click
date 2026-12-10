@@ -1,6 +1,7 @@
 import { filterGames } from './search.js';
 import { createCatalog, coverSrc, artSrc } from './catalog.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { initAccount } from './account-ui.js';
 import { coverHTML, caseHTML, cardHTML, esc } from './cover.js';
 import { initBackdrop } from './backdrop.js';
 import { initCalendar } from './calendar.js';
@@ -665,18 +666,6 @@ export function startApp({ store, sound, catalog: given }) {
   }
   $('homeLink').addEventListener('click', e => { e.preventDefault(); goHome(); sound.play('tick'); });
 
-  // ---------- Perfil (aquí irán las cuentas) ----------
-  const userBtn = $('userBtn');
-  const userTip = $('userTip');
-  let tipTimer = 0;
-  userBtn.addEventListener('click', () => {
-    userTip.hidden = false;
-    sound.play('pop');
-    if (motionOn()) userTip.animate([{ opacity: 0, transform: 'translateY(-6px) scale(0.96)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
-    clearTimeout(tipTimer);
-    tipTimer = setTimeout(() => { userTip.hidden = true; }, 3600);
-  });
-
   // ---------- Monedas: se ganan tocando los iconos del fondo ----------
   const coinsEl = $('coins');
   const showCoins = n => {
@@ -691,6 +680,27 @@ export function startApp({ store, sound, catalog: given }) {
       showCoins(n);
       if (motionOn()) coinsEl.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25)', offset: 0.35 }, { transform: 'none' }], { duration: 360, easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)' });
       if (n % 10 === 0) { burst(coinsEl, { colors: ['#FFC42E', '#FF4554', '#00C3E3'], count: 14 }); setTimeout(() => sound.play('fanfare'), 120); }
+    },
+  });
+
+  // ---------- Cuenta: entrar con un código, listas y monedas en la nube ----------
+  initAccount({
+    url: SUPABASE_URL, key: SUPABASE_KEY, store, sound,
+    open(d) {
+      d.showModal();
+      document.dispatchEvent(new Event('click:toplayer'));
+      requestAnimationFrame(() => requestAnimationFrame(() => d.classList.add('is-open')));
+    },
+    close(d) {
+      d.classList.remove('is-open');
+      sound.play('close');
+      setTimeout(() => d.close(), reduced() ? 0 : 200);
+    },
+    onSynced() {
+      showCoins(store.get('coins', 0));
+      renderTray();
+      render({ animate: false });
+      if (view === 'home') home.render();
     },
   });
 
@@ -733,25 +743,27 @@ export function startApp({ store, sound, catalog: given }) {
   }));
 
   // ---------- Atajos de teclado ----------
+  // Con cualquier ventana abierta (ficha, cara a cara, cuenta) los atajos no actúan: manda la ventana
+  const modalOpen = () => !!document.querySelector('dialog[open]');
   window.addEventListener('keydown', e => {
     if (document.body.classList.contains('is-booting') || e.metaKey || e.ctrlKey || e.altKey) return;
     // Las casillas de radio no son escribir: desde ellas, B y Escape siguen volviendo al inicio.
     const typing = e.target.matches('input:not([type="radio"]):not([type="checkbox"]), select, textarea');
-    if (e.key === '/' && !typing && !sheet.open && !dlg.open && view === 'catalog') {
+    if (e.key === '/' && !typing && !modalOpen() && view === 'catalog') {
       e.preventDefault();
       $('q').focus();
       $('q').select();
-    } else if ((e.key === 'r' || e.key === 'R') && !typing && !sheet.open && !dlg.open) {
+    } else if ((e.key === 'r' || e.key === 'R') && !typing && !modalOpen()) {
       bump(document.querySelector('.rbtn--a'), 1.25);
       runApp('random');
     } else if (e.key === 'Escape' && e.target === $('q') && $('q').value) {
       $('q').value = '';
       state.q = '';
       render();
-    } else if ((e.key === 'Escape' || e.key === 'Backspace' || e.key === 'b' || e.key === 'B') && !typing && view !== 'home' && !sheet.open && !dlg.open) {
+    } else if ((e.key === 'Escape' || e.key === 'Backspace' || e.key === 'b' || e.key === 'B') && !typing && view !== 'home' && !modalOpen()) {
       e.preventDefault();
       showView('home');
-    } else if ((e.key === 'a' || e.key === 'A') && !typing && !sheet.open && !dlg.open && document.activeElement?.matches('button')) {
+    } else if ((e.key === 'a' || e.key === 'A') && !typing && !modalOpen() && document.activeElement?.matches('button')) {
       document.activeElement.click();
     } else if (e.key === '/' && !typing && view !== 'catalog') {
       e.preventDefault();

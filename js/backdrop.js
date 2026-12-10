@@ -39,7 +39,7 @@ export function skyLayout(n, rand = Math.random) {
 }
 
 // Zonas que tapan el fondo o que ya responden a clics: ahí no se revientan iconos.
-const BUSY = 'button, a, input, select, textarea, label, summary, dialog, [role="button"], .tile, .gcase, .htile, .rail, .search, .tray, .vs, .avatar__tip, .coins';
+const BUSY = 'button, a, input, select, textarea, label, summary, dialog, [role="button"], .tile, .gcase, .htile, .rail, .search, .tray, .vs, .coins';
 
 export function initBackdrop({ store, sound, onCoin = () => {} }) {
   const sky = document.createElement('div');
