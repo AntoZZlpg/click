@@ -66,6 +66,9 @@ function dbClient(url: string, key: string) {
       if (s.finished) row.finished_at = row.updated_at;
       await rest('import_state?id=eq.1', { method: 'PATCH', body: JSON.stringify(row), headers: { Prefer: 'return=minimal' } });
     },
+    async refreshCatalog() {
+      await rest('rpc/refresh_catalog', { method: 'POST', body: '{}' });
+    },
     async state() {
       const res = await fetch(`${url}/rest/v1/import_state?id=eq.1&select=*`, { headers: { apikey: key, Authorization: `Bearer ${key}` } });
       if (!res.ok) throw new Error(`No se puede leer import_state: ${res.status}`);

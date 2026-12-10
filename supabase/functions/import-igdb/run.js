@@ -58,6 +58,7 @@ export async function runImport({ igdb, db, platforms, state, limit = 500, now =
     saved += r.saved;
     after = r.next;
     if (r.done) {
+      await db.refreshCatalog?.(); // la web lee el catálogo ya calculado
       await db.saveState({ after_id: 0, since: runStarted, run_started: null, finished: true });
       return { saved, done: true, after_id: 0 };
     }

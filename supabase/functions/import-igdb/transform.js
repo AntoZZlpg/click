@@ -96,6 +96,7 @@ export function transformGame(g, platformIds) {
       players_max: players, modes,
       igdb_url: g.url ?? null,
       igdb_updated_at: g.updated_at ? new Date(g.updated_at * 1000).toISOString() : null,
+      parent_id: id(g.version_parent) ?? null, // edición especial de otro juego
     },
     platforms, genres, gameGenres: genres.map(x => ({ game_id: g.id, genre_id: x.id })),
     companies, gameCompanies,
@@ -111,7 +112,7 @@ export function coverURL(imageId, size = 'cover_big_2x') {
 }
 
 export const FIELDS = [
-  'name', 'slug', 'summary', 'game_type', 'first_release_date', 'updated_at', 'url',
+  'name', 'slug', 'summary', 'game_type', 'version_parent', 'first_release_date', 'updated_at', 'url',
   'cover.image_id', 'artworks.image_id', 'screenshots.image_id',
   'aggregated_rating', 'aggregated_rating_count', 'rating', 'rating_count',
   'genres.slug', 'genres.name', 'game_modes.slug',

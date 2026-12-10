@@ -39,6 +39,7 @@ test('a Switch game becomes a games row with its platforms, genres and companies
     players_max: 1, modes: ['single'],
     igdb_url: 'https://www.igdb.com/games/the-legend-of-zelda-tears-of-the-kingdom',
     igdb_updated_at: new Date(1765000000 * 1000).toISOString(),
+    parent_id: null,
   });
   // Solo las consolas que nos interesan, con su fecha
   assert.deepEqual(r.platforms, [{ game_id: 119388, platform_id: SWITCH, release_date: '2023-05-12', date_precision: 'day' }]);
@@ -230,4 +231,23 @@ test('placeholder numbers (99999 players, absurd hours) are treated as unknown',
   const only = { ...mmo, multiplayer_modes: [{ platform: SWITCH, onlinemax: 99999 }] };
   assert.equal(transformGame(only, PLATFORMS).game.players_max, null);
   assert.deepEqual(toHours({ game_id: 1, normally: 3600 * 40000, completely: 3600 * 2000 }), { id: 1, hours_main: null, hours_complete: 2000 });
+});
+
+test('a special edition remembers its main game', () => {
+  assert.equal(transformGame({ ...totk, version_parent: 7346 }, PLATFORMS).game.parent_id, 7346);
+  assert.equal(transformGame({ ...totk, version_parent: { id: 7346 } }, PLATFORMS).game.parent_id, 7346);
+  assert.match(gamesQuery({ platforms: PLATFORMS }), /version_parent/);
+});
+
+test('when a run finishes, the catalog is rebuilt once', async () => {
+  let refreshed = 0;
+  const db = { ...fakeDB(), saveState: async () => {}, refreshCatalog: async () => { refreshed++; } };
+  const pages = { 0: [{ ...totk, id: 10 }] };
+  const igdb = async (e, body) => (e === 'games' ? pages[body.match(/id > (\d+)/)[1]] ?? [] : []);
+  await runImport({ igdb, db, platforms: PLATFORMS, state: { after_id: 0 }, limit: 5, now: () => 0, deadline: 1 });
+  assert.equal(refreshed, 1);
+  // Si no termina, no se rehace todavía
+  refreshed = 0;
+  await runImport({ igdb: async e => (e === 'games' ? [{ ...totk, id: 1 }, { ...totk, id: 2, slug: 'b' }] : []), db, platforms: PLATFORMS, state: { after_id: 0 }, limit: 2, now: () => 5, deadline: 1 });
+  assert.equal(refreshed, 0);
 });
