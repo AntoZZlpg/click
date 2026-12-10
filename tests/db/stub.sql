@@ -11,3 +11,8 @@ do $$ begin
 end $$;
 grant usage on schema public, auth to anon, authenticated, service_role;
 grant execute on function auth.uid() to anon, authenticated;
+-- Verificación en dos pasos: factores de cada usuario y las claims del token (aal1 / aal2)
+create table if not exists auth.mfa_factors (id uuid primary key, user_id uuid references auth.users on delete cascade, status text not null);
+create or replace function auth.jwt() returns jsonb language sql stable as
+  $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
+grant execute on function auth.jwt() to anon, authenticated;

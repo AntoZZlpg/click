@@ -54,6 +54,33 @@ select pg_temp.ok((select done from user_games where game_id = 119388), 'A puede
 update profiles set coins = 12 where id = auth.uid();
 select pg_temp.ok((select coins = 12 from profiles where id = auth.uid()), 'A guarda sus monedas');
 
+-- Verificación en dos pasos: quien la tiene activada necesita el segundo paso (aal2) para ver y cambiar sus datos
+set request.jwt.claims = '{"aal":"aal1"}';
+select pg_temp.ok((select count(*) = 1 from user_games), 'sin verificación en dos pasos, aal1 basta');
+reset role;
+insert into auth.mfa_factors values ('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-00000000000a', 'unverified');
+set role authenticated;
+select pg_temp.ok((select count(*) = 1 from user_games), 'un factor sin verificar no exige nada');
+reset role;
+update auth.mfa_factors set status = 'verified';
+set role authenticated;
+select pg_temp.ok((select count(*) = 0 from user_games), 'con la verificación activada, aal1 no ve la lista');
+update profiles set coins = 50 where id = auth.uid();
+do $$ begin
+  insert into user_games (user_id, game_id, own) values (auth.uid(), 191692, true);
+  raise exception 'con aal1 se pudo añadir a la lista';
+exception when insufficient_privilege then null; end $$;
+set request.jwt.claims = '{"aal":"aal2"}';
+select pg_temp.ok((select coins = 12 from profiles where id = auth.uid()), 'con aal1 no se pudo cambiar el perfil');
+select pg_temp.ok((select count(*) = 1 from user_games), 'con aal2 se ve la lista');
+update profiles set coins = 13 where id = auth.uid();
+select pg_temp.ok((select coins = 13 from profiles where id = auth.uid()), 'con aal2 se cambia el perfil');
+update profiles set coins = 12 where id = auth.uid();
+reset role;
+delete from auth.mfa_factors;
+set role authenticated;
+set request.jwt.claims = '';
+
 -- Usuario B no ve ni toca lo de A
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
 select pg_temp.ok((select count(*) = 0 from user_games), 'B no ve la lista de A');
