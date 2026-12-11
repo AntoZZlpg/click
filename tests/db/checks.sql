@@ -2,6 +2,16 @@
 \set ON_ERROR_STOP on
 create or replace function pg_temp.ok(cond boolean, what text) returns void language plpgsql as
   $$ begin if not coalesce(cond, false) then raise exception 'FALLA: %', what; end if; end $$;
+-- La orden q tiene que fallar con ese mensaje (o ese código de error)
+create or replace function pg_temp.fails(q text, code text, what text) returns void language plpgsql as $$
+begin
+  begin execute q;
+  exception when others then
+    if sqlerrm = code or sqlstate = code then return; end if;
+    raise exception 'FALLA: % (salió «%»)', what, sqlerrm;
+  end;
+  raise exception 'FALLA: % (no dio error)', what;
+end $$;
 
 -- Datos de ejemplo (como los dejaría el importador, que usa service_role)
 insert into platforms (id, slug, name) values (130, 'switch', 'Nintendo Switch'), (508, 'switch-2', 'Nintendo Switch 2');
@@ -51,8 +61,7 @@ set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
 insert into user_games (user_id, game_id, fav, own) values (auth.uid(), 119388, true, true);
 update user_games set done = true where game_id = 119388;
 select pg_temp.ok((select done from user_games where game_id = 119388), 'A puede marcar terminado');
-update profiles set coins = 12 where id = auth.uid();
-select pg_temp.ok((select coins = 12 from profiles where id = auth.uid()), 'A guarda sus monedas');
+select pg_temp.ok((select (my_profile()->>'coins')::int = 0), 'A lee su perfil');
 
 -- Verificación en dos pasos: quien la tiene activada necesita el segundo paso (aal2) para ver y cambiar sus datos
 set request.jwt.claims = '{"aal":"aal1"}';
@@ -65,17 +74,19 @@ reset role;
 update auth.mfa_factors set status = 'verified';
 set role authenticated;
 select pg_temp.ok((select count(*) = 0 from user_games), 'con la verificación activada, aal1 no ve la lista');
-update profiles set coins = 50 where id = auth.uid();
+select pg_temp.ok((select count(*) = 0 from profiles), 'con aal1 no se ve el perfil');
+select pg_temp.fails('select my_profile()', 'aal2', 'con aal1 no se lee el perfil');
+select pg_temp.fails('select earn_coins(1)', 'aal2', 'con aal1 no se ganan monedas');
+select pg_temp.fails($q$select buy_item('x-gafas')$q$, 'aal2', 'con aal1 no se compra');
+select pg_temp.fails($q$select update_profile('Ana', '{}', 'b-cielo', '{}')$q$, 'aal2', 'con aal1 no se cambia el perfil');
+select pg_temp.fails('select claim_guest_coins(5)', 'aal2', 'con aal1 no se traen monedas');
 do $$ begin
   insert into user_games (user_id, game_id, own) values (auth.uid(), 191692, true);
   raise exception 'con aal1 se pudo añadir a la lista';
 exception when insufficient_privilege then null; end $$;
 set request.jwt.claims = '{"aal":"aal2"}';
-select pg_temp.ok((select coins = 12 from profiles where id = auth.uid()), 'con aal1 no se pudo cambiar el perfil');
 select pg_temp.ok((select count(*) = 1 from user_games), 'con aal2 se ve la lista');
-update profiles set coins = 13 where id = auth.uid();
-select pg_temp.ok((select coins = 13 from profiles where id = auth.uid()), 'con aal2 se cambia el perfil');
-update profiles set coins = 12 where id = auth.uid();
+select pg_temp.ok((select (my_profile()->>'coins')::int = 0), 'con aal2 se lee el perfil');
 reset role;
 delete from auth.mfa_factors;
 set role authenticated;
@@ -84,9 +95,8 @@ set request.jwt.claims = '';
 -- Usuario B no ve ni toca lo de A
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
 select pg_temp.ok((select count(*) = 0 from user_games), 'B no ve la lista de A');
-update profiles set coins = 999 where id = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.fails($q$update profiles set coins = 999 where id = '00000000-0000-0000-0000-00000000000a'$q$, '42501', 'B no cambia las monedas de A');
 reset role;
-select pg_temp.ok((select coins = 12 from profiles where id = '00000000-0000-0000-0000-00000000000a'), 'B no cambia las monedas de A');
 do $$ begin
   set local role authenticated;
   perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', true);
@@ -94,6 +104,70 @@ do $$ begin
   exception when insufficient_privilege then null; end;
 end $$;
 reset role;
+
+-- ---------- Perfil, monedas y tienda ----------
+select pg_temp.ok((select bool_and(friend_code ~ '^CK-[0-9]{8}$') from profiles), 'cada perfil tiene un código de amigo CK-########');
+select pg_temp.ok((select count(distinct friend_code) = count(*) from profiles), 'los códigos de amigo no se repiten');
+set role anon;
+select pg_temp.ok((select count(*) > 50 from shop_items), 'todos ven lo que hay en la tienda');
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.fails('update profiles set coins = 999 where id = auth.uid()', '42501', 'nadie cambia sus monedas a mano');
+select pg_temp.fails($q$update profiles set friend_code = 'CK-00000000' where id = auth.uid()$q$, '42501', 'el código de amigo no se cambia');
+select pg_temp.fails($q$insert into user_items values (auth.uid(), 'x-corona')$q$, '42501', 'nadie se regala piezas');
+select pg_temp.ok((select update_profile('  Ana   la  Rápida ', '{"hair":"h-pincho"}', 'b-cielo', '{119388}')->>'display_name' = 'Ana la Rápida'), 'el nombre se guarda limpio');
+select pg_temp.ok((select my_profile()->'avatar' = '{"hair":"h-pincho"}' and my_profile()->'showcase' = '[119388]'), 'se guardan el avatar y la vitrina');
+select pg_temp.fails($q$select update_profile('ab', '{}', 'b-cielo', '{}')$q$, 'nombre', 'nombre demasiado corto');
+select pg_temp.fails($q$select update_profile('P.u.t.a', '{}', 'b-cielo', '{}')$q$, 'nombre', 'nombre con signos raros');
+select pg_temp.fails($q$select update_profile('Put4 000', '{}', 'b-cielo', '{}')$q$, 'palabra', 'insulto disfrazado');
+select pg_temp.fails($q$select update_profile('SHIIIT', '{}', 'b-cielo', '{}')$q$, 'palabra', 'insulto en inglés con letras repetidas');
+select pg_temp.ok((select update_profile('Calcetín', '{}', 'b-cielo', '{}')->>'display_name' = 'Calcetín'), 'una palabra normal vale');
+select pg_temp.fails($q$select update_profile('Ana', '{"hair":"h-corona-de-oro"}', 'b-cielo', '{}')$q$, 'pieza', 'pieza que no existe');
+select pg_temp.fails($q$select update_profile('Ana', '{"hair":"m-sonrisa"}', 'b-cielo', '{}')$q$, 'pieza', 'pieza de otro hueco');
+select pg_temp.fails($q$select update_profile('Ana', '{"nope":"x"}', 'b-cielo', '{}')$q$, 'pieza', 'hueco que no existe');
+select pg_temp.fails($q$select update_profile('Ana', '[1]', 'b-cielo', '{}')$q$, 'pieza', 'avatar que no es un objeto');
+select pg_temp.fails($q$select update_profile('Ana', '{"mouth":"m-colmillo"}', 'b-cielo', '{}')$q$, 'pieza', 'pieza de pago sin comprar');
+select pg_temp.fails($q$select update_profile('Ana', '{}', 'b-arcoiris', '{}')$q$, 'banner', 'fondo de pago sin comprar');
+select pg_temp.fails($q$select update_profile('Ana', '{}', 'g-cian', '{}')$q$, 'banner', 'el fondo del avatar no es un banner');
+select pg_temp.fails($q$select update_profile('Ana', '{}', 'b-cielo', '{119388,191692,119388}')$q$, 'vitrina', 'juegos repetidos');
+select pg_temp.fails($q$select update_profile('Ana', '{}', 'b-cielo', '{1,2,3,4}')$q$, 'vitrina', 'más de 3 juegos');
+select pg_temp.fails($q$select update_profile('Ana', '{}', 'b-cielo', '{999999}')$q$, 'vitrina', 'juego que no está en el catálogo');
+-- Monedas: 1 por segundo desde la última vez (como mucho 60 guardadas) y 300 al día
+reset role;
+update profiles set earn_from = now() - interval '10 seconds' where id = '00000000-0000-0000-0000-00000000000a';
+set role authenticated;
+select pg_temp.ok((select (earn_coins(50)->>'granted')::int = 10), 'en 10 segundos se ganan como mucho 10 monedas');
+select pg_temp.ok((select (earn_coins(50)->>'granted')::int = 0), 'justo después, ninguna');
+select pg_temp.ok((select (earn_coins(-5)->>'granted')::int = 0), 'un número negativo no quita monedas');
+reset role;
+update profiles set earn_from = null, coins_today = 299, coins_day = current_date where id = '00000000-0000-0000-0000-00000000000a';
+set role authenticated;
+select pg_temp.ok((select r->>'granted' = '1' and r->>'left' = '0' from earn_coins(5) r), 'tope de 300 al día');
+reset role;
+update profiles set earn_from = null, coins_today = 300, coins_day = current_date - 1 where id = '00000000-0000-0000-0000-00000000000a';
+set role authenticated;
+select pg_temp.ok((select (earn_coins(3)->>'granted')::int = 3), 'al día siguiente se vuelve a ganar');
+select pg_temp.ok((select (my_profile()->>'coins')::int = 14), 'las monedas ganadas se suman');
+-- Tienda
+select pg_temp.fails($q$select buy_item('m-colmillo')$q$, 'sin_monedas', 'sin monedas no se compra');
+select pg_temp.ok((select (my_profile()->>'coins')::int = 14), 'al fallar la compra no se pierden monedas');
+select pg_temp.fails($q$select buy_item('zzz')$q$, 'no_existe', 'no se compra lo que no existe');
+select pg_temp.fails($q$select buy_item('h-corto')$q$, 'gratis', 'lo gratis no se compra');
+reset role;
+update profiles set coins = 100 where id = '00000000-0000-0000-0000-00000000000a';
+set role authenticated;
+select pg_temp.ok((select r->>'coins' = '60' and r->'items' = '["m-colmillo"]' from buy_item('m-colmillo') r), 'comprar resta el precio y da la pieza');
+select pg_temp.ok((select my_profile()->'items' = '["m-colmillo"]'), 'la pieza comprada sale en el perfil');
+select pg_temp.fails($q$select buy_item('m-colmillo')$q$, 'ya_es_tuyo', 'no se compra dos veces');
+select pg_temp.ok((select update_profile('Ana', '{"mouth":"m-colmillo"}', 'b-cielo', '{}')->'avatar' = '{"mouth":"m-colmillo"}'), 'una pieza comprada se puede poner');
+-- Monedas de invitado: hasta 100, una sola vez por cuenta
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select pg_temp.ok((select count(*) = 0 from user_items), 'B no ve las compras de A');
+select pg_temp.ok((select r->>'claimed' = '100' and r->>'coins' = '100' from claim_guest_coins(250) r), 'se traen como mucho 100 monedas de invitado');
+select pg_temp.ok((select (claim_guest_coins(50)->>'claimed')::int = 0), 'y solo una vez');
+reset role;
+select pg_temp.ok((select coins = 60 from profiles where id = '00000000-0000-0000-0000-00000000000a'), 'B no cambia las monedas de A');
 
 -- Búsqueda: sin tildes, con palabras sueltas y con alguna errata
 select pg_temp.ok((select title from search_games('pokemon') limit 1) = 'Pokémon Scarlet', 'pokemon encuentra Pokémon');
