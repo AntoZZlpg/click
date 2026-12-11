@@ -771,7 +771,7 @@ async function accountPage({ turnstile, key = 'clave-prueba' } = {}) {
   const fake = fakeSupabase(100);
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
   await serve(ctx, { supabase: fake.handler, turnstile });
-  await ctx.addInitScript(k => { localStorage.setItem('click.booted', 'true'); if (k) window.__CLICK_TURNSTILE__ = k; }, key);
+  await ctx.addInitScript(k => { localStorage.setItem('click.booted', 'true'); window.__CLICK_TURNSTILE__ = k; }, key);
   const page = await ctx.newPage();
   const asked = [];
   page.on('request', r => { if (r.url().includes('challenges.cloudflare.com')) asked.push(r.url()); });

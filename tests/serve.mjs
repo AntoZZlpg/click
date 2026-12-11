@@ -10,7 +10,7 @@ const FAKE_TURNSTILE = `(() => { let n = 0, opts = null;
   const give = () => setTimeout(() => opts && opts.callback('tok-' + (++n)), 20);
   window.turnstile = { render(el, o) { opts = o; window.__tsOpts = o; give(); return 'w1'; }, reset() { give(); }, remove() {} };
 })();`;
-export async function serve(context, { supabase, turnstile } = {}) {
+export async function serve(context, { supabase, turnstile = 'ok' } = {}) {
   await context.route(`${ORIGIN}/**`, async route => {
     let path = new URL(route.request().url()).pathname;
     if (path.endsWith('/')) path += 'index.html';
@@ -23,7 +23,7 @@ export async function serve(context, { supabase, turnstile } = {}) {
   await context.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ status: 200, body: '', contentType: 'text/css' }));
   // Catálogo: sin red se corta (la web usa sus 70 juegos); una prueba puede dar su propio servidor falso.
   await context.route(/\.supabase\.co\//, r => (supabase ? supabase(r) : r.abort()));
-  // Antibots: sin red se corta; una prueba puede pedir el falso ('ok') o que falle al cargar ('fail')
+  // Antibots: por defecto el falso ('ok'); una prueba puede pedir que falle al cargar ('fail')
   await context.route(/challenges\.cloudflare\.com\//, r => (turnstile === 'ok' ? r.fulfill({ status: 200, contentType: 'text/javascript', body: FAKE_TURNSTILE }) : r.abort()));
   await context.route(/images\.igdb\.com/, r => r.fulfill({ status: 404, body: '' }));
 }
