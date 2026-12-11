@@ -721,6 +721,15 @@ dialog { color: var(--ink); }
   .fr__grid { grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); }
 }
 
+/* Recomendar un juego desde su ficha */
+.act--rec { grid-column: 1 / -1; }
+.rec { width: min(460px, 94vw); }
+.rec[open] { display: flex; flex-direction: column; }
+.rec .compare__body { flex: 1 1 auto; min-height: 0; display: grid; gap: 12px; align-content: start; }
+.rec .fr__row:disabled { opacity: 1; cursor: default; }
+.fr__sent { padding: 3px 9px; border-radius: 999px; background: var(--ink); color: var(--screen); font-size: var(--fs-xs); font-weight: 800; }
+.rec .fr__empty { display: grid; gap: 12px; justify-items: center; }
+
 /* El QR siempre sobre blanco, también en el tema oscuro, para que la cámara lo lea */
 #acctQr { display: block; width: 176px; height: 176px; padding: 10px; background: #fff; border-radius: 14px; }
 #acctEnrollForm { width: 100%; }

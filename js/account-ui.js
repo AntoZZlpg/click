@@ -190,7 +190,7 @@ export function initAccount({ url, key, captchaKey = '', store, sound, wallet, c
     try {
       const { initFriends } = await import('./friends-ui.js');
       if (!sync) return;
-      friendsUi ??= initFriends({ api: friendsApi(client), catalog, store, sound, tabs, openGame, onBadge: setBadge, openDlg, closeDlg });
+      friendsUi ??= initFriends({ api: friendsApi(client), catalog, store, sound, tabs, openGame, onBadge: setBadge, openDlg, closeDlg, onAddFriends: openFriends });
       await friendsUi.load();
     } catch (err) {
       console.warn('No se pudieron cargar los amigos', err);
@@ -211,6 +211,13 @@ export function initAccount({ url, key, captchaKey = '', store, sound, wallet, c
     btn.classList.remove('is-in');
     btn.setAttribute('aria-label', 'Tu cuenta: sin entrar');
     show('email');
+  }
+
+  // «Tu cuenta» en la pestaña Amigos, encima de lo que haya abierto (la ficha de un juego)
+  function openFriends() {
+    if (dlg.open) dlg.close();
+    openDlg(dlg);
+    tabs.select('Amigos', true);
   }
 
   // Vuelta desde el enlace del correo: ?code=… (entrar) o ?error_description=… (enlace caducado)
@@ -432,4 +439,9 @@ export function initAccount({ url, key, captchaKey = '', store, sound, wallet, c
       msg('in', explain(err, 'No se pudo borrar la cuenta. Vuelve a probar en un momento.'), true);
     } finally { b.disabled = false; }
   });
+
+  return {
+    signedIn: () => !!sync && !!friendsUi,
+    recommend: game => friendsUi?.recommend(game),
+  };
 }

@@ -22,6 +22,7 @@ const ICONS = {
   compare: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="7.5" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2.2"/><rect x="13.5" y="5" width="7.5" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>',
   close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
   link: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
+  send: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11.2 20.5 3.5l-7.7 17-2.4-6.9z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="m10.4 13.6 10.1-10.1" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
   check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 const MARK_COLORS = { fav: '#D62839', own: '#2D2D30', done: '#0090A8' };
@@ -52,6 +53,7 @@ export function startApp({ store, sound, catalog: given }) {
   let rolling = false;
   let shown = 0;       // cifra mostrada en «N juegos», para que cuente desde ahí
   let booted = false;  // hasta que termina la entrada, el render no anima
+  let acct = null;     // «Tu cuenta» (account-ui): si hay sesión, la ficha deja recomendar
 
   // Las carátulas aparecen con un fundido cuando terminan de cargar.
   document.addEventListener('load', e => { if (e.target.classList?.contains('cover__img')) e.target.classList.add('is-loaded'); }, true);
@@ -279,7 +281,7 @@ export function startApp({ store, sound, catalog: given }) {
       <div class="d-actions">${ACTIONS.map(a => {
         const on = pressed(a.key);
         return `<button class="act" type="button" data-act="${a.key}" aria-pressed="${on}" data-on="${a.on}" data-off="${a.off}">${ICONS[a.key]}<span>${on ? a.on : a.off}</span></button>`;
-      }).join('')}</div>
+      }).join('')}${acct?.signedIn() ? `<button class="act act--rec" type="button" data-rec>${ICONS.send}<span>Recomendar a un amigo</span></button>` : ''}</div>
       <section class="d-similar" hidden></section>
       </div></div></div></div>`;
   }
@@ -407,6 +409,7 @@ export function startApp({ store, sound, catalog: given }) {
     }
     const act = e.target.closest('[data-act]');
     if (act) return toggleAction(act);
+    if (e.target.closest('[data-rec]')) { const g = catalog.peek(openId); if (g) acct?.recommend(g); }
   });
 
   function toggleAction(btn) {
@@ -735,7 +738,7 @@ export function startApp({ store, sound, catalog: given }) {
   });
 
   // ---------- Cuenta: entrar con un código, listas y monedas en la nube ----------
-  initAccount({
+  acct = initAccount({
     url: SUPABASE_URL, key: SUPABASE_KEY, store, sound, wallet, catalog,
     openGame: id => openDetail(id),
     // __CLICK_TURNSTILE__ solo lo ponen las pruebas, para usar un Turnstile falso

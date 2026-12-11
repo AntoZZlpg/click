@@ -14,7 +14,7 @@ const NOT_A_CODE = 'Un código de amigo es CK- y 8 cifras, por ejemplo CK-123456
  * api: friendsApi() · tabs: { select, onShow } (de account-ui) · openGame(id): abre la ficha
  * onBadge(n): avisos sin ver (solicitudes y recomendaciones nuevas) para el botón de arriba
  */
-export function initFriends({ api, catalog, store, sound, tabs, openGame, onBadge, openDlg, closeDlg, every = 120000 }) {
+export function initFriends({ api, catalog, store, sound, tabs, openGame, onBadge, openDlg, closeDlg, onAddFriends = () => {}, every = 120000 }) {
   let data = EMPTY();
   let alive = false;   // hay sesión: lo que llegue después de cerrarla se tira
   let seq = 0;         // solo vale la última respuesta de my_friends
@@ -128,6 +128,54 @@ export function initFriends({ api, catalog, store, sound, tabs, openGame, onBadg
   });
 
   tabs.onShow(name => { if (name === 'Amigos') refresh(); });
+
+  // ---------- Recomendar un juego desde su ficha ----------
+  const rec = $('recDlg');
+  let recGame = null;
+  const sent = new Set(); // amigos a los que ya se ha mandado este juego (mientras está abierta)
+  const sayRec = (text = '', error = false) => {
+    const el = rec.querySelector('.compare__body > [role="status"]');
+    el.textContent = text;
+    el.classList.toggle('is-error', error);
+  };
+  function renderRec() {
+    $('recList').innerHTML = data.friends.length
+      ? data.friends.map(f => `<li><button class="fr__row" type="button" data-to="${esc(f.id)}"${sent.has(f.id) ? ' disabled' : ''}>${face(f)}
+          <span class="fr__who"><b>${esc(nameOf(f))}</b><span>${esc(f.code)}</span></span>
+          ${sent.has(f.id) ? '<span class="fr__sent">Enviado</span>' : '<span></span>'}</button></li>`).join('')
+      : `<li class="fr__empty">Todavía no tienes amigos a los que recomendárselo.<button class="btn" type="button" data-add-friends>Añadir amigos</button></li>`;
+  }
+  async function recommend(game) {
+    recGame = game;
+    sent.clear();
+    $('recTitle').textContent = `Recomendar ${game.title}`;
+    sayRec();
+    renderRec();
+    if (!rec.open) openDlg(rec);
+    sound.play('open');
+  }
+  const closeRec = () => { if (rec.open) closeDlg(rec); };
+  rec.addEventListener('cancel', e => { e.preventDefault(); closeRec(); });
+  rec.addEventListener('click', async e => {
+    if (e.target === rec || e.target.closest('[data-close]')) return closeRec();
+    if (e.target.closest('[data-add-friends]')) { rec.classList.remove('is-open'); rec.close(); onAddFriends(); return; }
+    const b = e.target.closest('[data-to]');
+    if (!b || !recGame) return;
+    const f = data.friends.find(x => x.id === b.dataset.to);
+    b.disabled = true;
+    sayRec('Enviando…');
+    try {
+      await api.recommend(b.dataset.to, recGame.id);
+      sent.add(b.dataset.to);
+      renderRec();
+      sayRec(`Se lo has recomendado a ${nameOf(f)}.`);
+      sound.play('pop');
+    } catch (err) {
+      b.disabled = false;
+      sayRec(explainFriend(err), true);
+      if (err?.message === 'no_amigo') { await refresh(); renderRec(); }
+    }
+  });
 
   // ---------- Ventana del amigo ----------
   async function need(ids) {
@@ -279,6 +327,6 @@ export function initFriends({ api, catalog, store, sound, tabs, openGame, onBadg
       $('frCode').removeAttribute('aria-invalid');
       say();
     },
-    recommend() {},
+    recommend,
   };
 }

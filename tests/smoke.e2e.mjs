@@ -1146,6 +1146,54 @@ test('friends: signing out forgets the friend', async () => {
   await ctx.close();
 });
 
+// Con «Tu cuenta» abierta tras entrar: se cierra y se abre la ficha de un juego
+async function sheetFor(page, id = 5000) {
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('#acctDlg').open);
+  await page.click(`.tile[data-id="${id}"]`);
+  await page.waitForSelector('#sheet[open] .ocase');
+}
+
+test('recommend: the sheet button sends the game to a friend', async () => {
+  const { fake, ctx, page, errors } = await profilePage({ n: 200, setup: withLeo() });
+  await page.waitForSelector('#frList [data-friend="u2"]', { state: 'attached' });
+  await sheetFor(page);
+  await page.click('#sheet [data-rec]');
+  await page.waitForSelector('#recDlg[open] #recList [data-to="u2"]');
+  assert.match(await page.textContent('#recTitle'), /Juego de prueba 0/);
+  await page.click('#recList [data-to="u2"]');
+  await page.waitForFunction(() => /Leo/.test(document.querySelector('#recDlg [role="status"]').textContent));
+  assert.deepEqual(rpcBodies(fake, 'recommend_game').at(-1), { p_user: 'u2', p_game: 5000 });
+  assert.match(await page.textContent('#recList [data-to="u2"]'), /Enviado/);
+  assert.equal(await page.isDisabled('#recList [data-to="u2"]'), true, 'no se manda dos veces sin querer');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('#recDlg').open);
+  assert.equal(await page.evaluate(() => document.querySelector('#sheet').open), true, 'la ficha sigue abierta');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('recommend: a guest sees no «Recomendar» button', async () => {
+  const { ctx, page } = await accountPage();
+  await sheetFor(page);
+  assert.equal(await page.locator('#sheet [data-rec]').count(), 0);
+  await ctx.close();
+});
+
+test('recommend: with no friends, offers to add some', async () => {
+  const { ctx, page, errors } = await profilePage();
+  await sheetFor(page);
+  await page.click('#sheet [data-rec]');
+  await page.waitForSelector('#recDlg[open]');
+  assert.match(await page.textContent('#recList'), /Todavía no tienes amigos/);
+  await page.click('#recList [data-add-friends]');
+  await page.waitForSelector('#acctDlg[open] #panAmigos:not([hidden])');
+  assert.equal(await page.getAttribute('#tabAmigos', 'aria-selected'), 'true');
+  assert.equal(await page.evaluate(() => document.querySelector('#recDlg').open), false);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('shop: buying needs enough coins; a bought piece can be worn', async () => {
   const { fake, ctx, page, errors } = await profilePage({ coins: 7 });
   await page.click('#tabTienda');
