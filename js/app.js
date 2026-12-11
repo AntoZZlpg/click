@@ -737,6 +737,7 @@ export function startApp({ store, sound, catalog: given }) {
   // ---------- Cuenta: entrar con un código, listas y monedas en la nube ----------
   initAccount({
     url: SUPABASE_URL, key: SUPABASE_KEY, store, sound, wallet, catalog,
+    openGame: id => openDetail(id),
     // __CLICK_TURNSTILE__ solo lo ponen las pruebas, para usar un Turnstile falso
     captchaKey: window.__CLICK_TURNSTILE__ ?? TURNSTILE_SITE_KEY,
     open(d) {

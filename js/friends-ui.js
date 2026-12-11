@@ -1,11 +1,13 @@
 // Pestaña «Amigos» de «Tu cuenta», la ventana de cada amigo y «Recomendar» desde la ficha.
 // Solo se carga al entrar en una cuenta.
-import { avatarSvg } from './avatar.js';
-import { esc } from './cover.js';
-import { cleanCode, explainFriend, nameOf } from './friends.js';
+import { avatarSvg, bannerSvg } from './avatar.js';
+import { esc, caseHTML, coverHTML } from './cover.js';
+import { cleanCode, compareLists, explainFriend, nameOf } from './friends.js';
 
 const $ = id => document.getElementById(id);
 const EMPTY = () => ({ friends: [], incoming: [], outgoing: [], blocked: [] });
+const LISTS = [['fav', 'Favoritos'], ['own', 'Los tiene'], ['done', 'Terminados']];
+const CHUNK = 100; // ids por petición al catálogo, para que la dirección no sea enorme
 const NOT_A_CODE = 'Un código de amigo es CK- y 8 cifras, por ejemplo CK-12345678.';
 
 /**
@@ -17,6 +19,14 @@ export function initFriends({ api, catalog, store, sound, tabs, openGame, onBadg
   let alive = false;   // hay sesión: lo que llegue después de cerrarla se tira
   let seq = 0;         // solo vale la última respuesta de my_friends
   let timer = null;
+  // Ventana del amigo
+  const dlg = $('friendDlg');
+  let current = null;  // id del amigo abierto
+  let fp = null;       // su perfil y sus listas
+  let recs = [];       // recomendaciones entre los dos
+  let list = 'fav';
+  let mode = 'ver';
+  const games = new Map(); // juegos del catálogo ya traídos, por id
 
   const face = p => `<span class="fr__face" aria-hidden="true">${avatarSvg(p?.avatar ?? {}, { size: 44 })}</span>`;
   const say = (text = '', error = false) => {
@@ -119,8 +129,133 @@ export function initFriends({ api, catalog, store, sound, tabs, openGame, onBadg
 
   tabs.onShow(name => { if (name === 'Amigos') refresh(); });
 
-  // La ventana de cada amigo llega en la tarea siguiente
-  function openFriend() {}
+  // ---------- Ventana del amigo ----------
+  async function need(ids) {
+    const want = [...new Set(ids.map(String))].filter(id => !games.has(id));
+    const parts = [];
+    for (let i = 0; i < want.length; i += CHUNK) parts.push(want.slice(i, i + CHUNK));
+    const got = await Promise.all(parts.map(part => catalog.many(part).catch(err => { console.warn(err); return []; })));
+    for (const g of got.flat()) games.set(String(g.id), g);
+  }
+  const tile = id => {
+    const g = games.get(String(id));
+    return g ? `<li><button class="fr__game" type="button" data-open="${esc(g.id)}" aria-label="${esc(g.title)}">${caseHTML(g, 'sm')}<span class="fr__gname" aria-hidden="true">${esc(g.title)}</span></button></li>` : '';
+  };
+  const grid = ids => {
+    const html = ids.map(tile).join('');
+    return html ? `<ul class="fr__grid">${html}</ul>` : '<p class="fr__none">Ninguno</p>';
+  };
+  const theirs = () => (fp?.lists?.[list] ?? []).map(String);
+  const shelfIds = () => (mode === 'ver' ? theirs() : [...theirs(), ...store.list(list)]);
+
+  function renderShelf() {
+    const name = esc(nameOf(fp));
+    for (const b of $('friendBody').querySelectorAll('[data-list]')) b.setAttribute('aria-pressed', String(b.dataset.list === list));
+    for (const b of $('friendBody').querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+    if (mode === 'ver') {
+      $('frShelf').innerHTML = theirs().length ? grid(theirs()) : `<p class="fr__none">${name} no tiene juegos en esta lista todavía.</p>`;
+      return;
+    }
+    const c = compareLists(store.list(list), theirs());
+    const shown = ids => ids.filter(id => games.has(id));
+    $('frShelf').innerHTML = [['both', 'Los dos', c.both], ['onlyThem', `Solo ${name}`, c.onlyThem], ['onlyMe', 'Solo tú', c.onlyMe]]
+      .map(([key, title, ids]) => `<section class="fr__group" data-group="${key}"><h4>${title} <span>(${shown(ids).length})</span></h4>${grid(ids)}</section>`).join('');
+  }
+
+  function renderRecs() {
+    const items = recs.filter(m => m.kind === 'game' && games.has(String(m.game_id)));
+    $('frRecs').innerHTML = items.length
+      ? items.map(m => {
+        const g = games.get(String(m.game_id));
+        const when = new Date(m.at).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
+        return `<li><button class="fr__rec" type="button" data-open="${esc(g.id)}">${coverHTML(g, 'sm')}<span><b>${esc(g.title)}</b><span>${m.mine ? 'Se lo recomendaste' : 'Te lo recomienda'} · ${esc(when)}</span></span></button></li>`;
+      }).join('')
+      : '<li class="fr__none">Todavía no os habéis recomendado nada. Abre un juego y pulsa «Recomendar».</li>';
+  }
+
+  function renderFriend() {
+    const name = esc(nameOf(fp));
+    $('friendTitle').textContent = nameOf(fp);
+    $('friendBody').innerHTML = `
+      <div class="prof__card fr__card">
+        <div class="prof__banner" aria-hidden="true">${bannerSvg(fp.banner)}</div>
+        <div class="prof__face" aria-hidden="true">${avatarSvg(fp.avatar ?? {}, { size: 96 })}</div>
+        <p class="prof__shown">${name}<span class="fr__code">${esc(fp.code)}</span></p>
+      </div>
+      ${fp.showcase?.length ? `<section class="fr__show"><h3>Sus 3 juegos</h3>${grid(fp.showcase)}</section>` : ''}
+      <section class="fr__lists">
+        <h3>Sus listas</h3>
+        <div class="fr__chips" role="group" aria-label="Qué lista">${LISTS.map(([k, t]) => `<button class="chip" type="button" data-list="${k}" aria-pressed="false">${t} <span>${(fp.lists?.[k] ?? []).length}</span></button>`).join('')}</div>
+        <div class="fr__chips" role="group" aria-label="Cómo verla"><button class="chip" type="button" data-mode="ver" aria-pressed="true">Sus juegos</button><button class="chip" type="button" data-mode="comparar" aria-pressed="false">Comparar con los míos</button></div>
+        <div id="frShelf"></div>
+      </section>
+      <section><h3>Recomendaciones</h3><ul class="fr__recs" id="frRecs"></ul></section>
+      <div class="fr__danger">
+        <details class="acct__danger" id="frRemoveBox"><summary>Quitar de amigos</summary>
+          <p>Dejaréis de ver vuestras listas y recomendaciones. Podéis volver a ser amigos con el código.</p>
+          <button class="btn btn--danger" type="button" data-remove>Quitar a ${name}</button></details>
+        <details class="acct__danger" id="frBlockBox"><summary>Bloquear</summary>
+          <p>No podrá enviarte solicitudes ni ver tu perfil. Puedes desbloquearlo en «Bloqueados».</p>
+          <button class="btn btn--danger" type="button" data-block-friend>Bloquear a ${name}</button></details>
+      </div>`;
+    renderShelf();
+    renderRecs();
+  }
+
+  async function openFriend(id) {
+    current = id; fp = null; recs = []; list = 'fav'; mode = 'ver';
+    $('friendTitle').textContent = nameOf(data.friends.find(f => f.id === id));
+    $('friendBody').innerHTML = '<p class="fr__loading" role="status">Cargando…</p>';
+    if (!dlg.open) openDlg(dlg);
+    sound.play('open');
+    try {
+      const [p, c] = await Promise.all([api.profile(id), api.conversation(id)]);
+      if (current !== id || !alive) return;
+      fp = p; recs = c ?? [];
+      await need([...(p.showcase ?? []), ...theirs(), ...recs.map(m => m.game_id)]);
+      if (current !== id || !alive) return;
+      renderFriend();
+    } catch (err) {
+      if (current !== id) return;
+      $('friendBody').innerHTML = `<p class="fr__none" role="status">${esc(explainFriend(err))}</p>`;
+      refresh();
+    }
+  }
+  function closeFriend() {
+    if (!dlg.open) return;
+    closeDlg(dlg);
+    current = null;
+    refresh(); // al ver sus recomendaciones dejan de estar sin leer
+  }
+  dlg.addEventListener('cancel', e => { e.preventDefault(); closeFriend(); });
+  dlg.addEventListener('click', async e => {
+    if (e.target === dlg || e.target.closest('[data-close]')) return closeFriend();
+    const b = e.target.closest('button');
+    if (!b || !fp) return;
+    if (b.dataset.open) return openGame(b.dataset.open);
+    if (b.dataset.list || b.dataset.mode) {
+      list = b.dataset.list ?? list;
+      mode = b.dataset.mode ?? mode;
+      sound.play('tick');
+      renderShelf();
+      const id = current;
+      await need(shelfIds());
+      if (id === current) renderShelf();
+      return;
+    }
+    const remove = b.matches('[data-remove]');
+    if (!remove && !b.matches('[data-block-friend]')) return;
+    const who = nameOf(fp);
+    b.disabled = true;
+    try {
+      await (remove ? api.remove(fp.id) : api.block(fp.id));
+      closeFriend();
+      say(remove ? `${who} ya no está en tus amigos.` : `Has bloqueado a ${who}.`);
+    } catch (err) {
+      b.disabled = false;
+      b.insertAdjacentHTML('afterend', `<p class="acct__msg is-error" role="status">${esc(explainFriend(err))}</p>`);
+    }
+  });
 
   return {
     load() {
@@ -136,6 +271,10 @@ export function initFriends({ api, catalog, store, sound, tabs, openGame, onBadg
       clearInterval(timer);
       data = EMPTY();
       render();
+      // Sin sesión no se queda nada del último amigo abierto
+      current = null; fp = null; recs = []; games.clear();
+      for (const d of [dlg, $('recDlg')]) if (d?.open) { d.classList.remove('is-open'); d.close(); }
+      $('friendBody').innerHTML = '';
       $('frCode').value = '';
       $('frCode').removeAttribute('aria-invalid');
       say();

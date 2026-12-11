@@ -887,8 +887,8 @@ test('account: signed-in taps are counted by the server in batches, not on the d
   await ctx.close();
 });
 
-async function accountPage({ turnstile, key = 'clave-prueba' } = {}) {
-  const fake = fakeSupabase(100);
+async function accountPage({ turnstile, key = 'clave-prueba', n = 100 } = {}) {
+  const fake = fakeSupabase(n);
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
   await serve(ctx, { supabase: fake.handler, turnstile });
   await ctx.addInitScript(k => { localStorage.setItem('click.booted', 'true'); window.__CLICK_TURNSTILE__ = k; }, key);
@@ -906,8 +906,8 @@ async function accountPage({ turnstile, key = 'clave-prueba' } = {}) {
 }
 
 // Entra con el código del correo y deja abierta «Tu cuenta»
-async function profilePage({ coins, setup } = {}) {
-  const { fake, ctx, page } = await accountPage({ turnstile: 'ok' });
+async function profilePage({ coins, setup, n } = {}) {
+  const { fake, ctx, page } = await accountPage({ turnstile: 'ok', n });
   if (coins != null) fake.account.profile.coins = coins;
   setup?.(fake.account);
   const errors = [];
@@ -1052,6 +1052,96 @@ test('friends: with no friends there is an invitation; unblock from the blocked 
   await page.click('#frBlocked [data-unblock]');
   await page.waitForFunction(() => !document.querySelector('#frBlocked li'));
   assert.deepEqual(rpcBodies(fake, 'unblock_user').at(-1), { p_user: 'u9' });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+// Leo es amigo, con 150 favoritos (más de lo que cabe en una sola petición al catálogo)
+const withLeo = (extra = {}) => a => {
+  a.rows = [{ game_id: 5001, fav: true, own: false, done: false }, { game_id: 5002, fav: true, own: false, done: false }, { game_id: 5003, fav: false, own: true, done: false }];
+  a.friends.friends = [{ ...LEO, unread: 0 }];
+  a.friendProfiles.u2 = { ...LEO, banner: 'b-cielo', showcase: [5004], lists: { fav: Array.from({ length: 150 }, (_, i) => 5000 + i), own: [5001], done: [] } };
+  Object.assign(a, extra);
+};
+async function openLeo(page) {
+  await page.click('#tabAmigos');
+  await page.click('#frList [data-friend="u2"]');
+  await page.waitForSelector('#friendDlg[open] #frShelf [data-open]');
+}
+
+test('friends: open a friend, see their shelf and compare lists', async () => {
+  const { fake, ctx, page, errors } = await profilePage({ n: 200, setup: withLeo() });
+  await openLeo(page);
+  assert.equal(await page.textContent('#friendTitle'), 'Leo');
+  assert.match(await page.textContent('#friendBody'), /CK-22222222/);
+  await page.waitForFunction(() => document.querySelectorAll('#frShelf [data-open]').length === 150);
+  assert.equal(await page.locator('#friendBody .fr__show [data-open="5004"]').count(), 1, 'sus 3 juegos');
+  const sizes = fake.asked.filter(a => a.includes('id=in.(')).map(a => decodeURIComponent(a).match(/id=in\.\(([^)]*)\)/)[1].split(',').length);
+  assert.ok(sizes.length && Math.max(...sizes) <= 100, `peticiones de ${sizes.join(', ')} juegos`);
+  const group = g => page.locator(`#frShelf [data-group="${g}"] [data-open]`).count();
+  await page.click('#friendBody [data-mode="comparar"]');
+  assert.equal(await group('both'), 2);
+  assert.equal(await group('onlyThem'), 148);
+  assert.equal(await group('onlyMe'), 0);
+  assert.match(await page.textContent('#frShelf [data-group="onlyMe"]'), /Ninguno/);
+  assert.match(await page.textContent('#frShelf [data-group="onlyThem"]'), /Solo Leo/);
+  await page.click('#friendBody [data-list="own"]');
+  assert.equal(await group('both'), 0);
+  assert.equal(await group('onlyThem'), 1);
+  assert.equal(await group('onlyMe'), 1);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('friends: a recommendation card opens the game sheet over the friend window', async () => {
+  const { ctx, page, errors } = await profilePage({ n: 200, setup: withLeo({ messages: [{ id: 1, with: 'u2', mine: false, kind: 'game', game_id: 5000, body: null, at: '2026-12-10T10:00:00Z' }] }) });
+  await openLeo(page);
+  await page.waitForSelector('#frRecs [data-open="5000"]');
+  assert.match(await page.textContent('#frRecs'), /Te lo recomienda/);
+  await page.click('#frRecs [data-open="5000"]');
+  await page.waitForSelector('#sheet[open] .ocase');
+  assert.equal(await page.textContent('#sheetTitle'), 'Juego de prueba 0');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('#sheet').open);
+  assert.equal(await page.evaluate(() => document.querySelector('#friendDlg').open), true, 'la ventana del amigo sigue abierta');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('friends: with no recommendations yet, the window says how to send one', async () => {
+  const { ctx, page, errors } = await profilePage({ n: 200, setup: withLeo() });
+  await openLeo(page);
+  await page.waitForFunction(() => /Todavía no os habéis recomendado nada/.test(document.querySelector('#frRecs')?.textContent ?? ''));
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+for (const [what, open, button, fn] of [['remove', '#frRemoveBox summary', '[data-remove]', 'remove_friend'], ['block', '#frBlockBox summary', '[data-block-friend]', 'block_user']]) {
+  test(`friends: ${what} from the friend window`, async () => {
+    const { fake, ctx, page, errors } = await profilePage({ n: 200, setup: withLeo() });
+    await openLeo(page);
+    await page.click(open);
+    await page.click(`#friendBody ${button}`);
+    await page.waitForFunction(() => !document.querySelector('#friendDlg').open);
+    assert.deepEqual(rpcBodies(fake, fn).at(-1), { p_user: 'u2' });
+    await page.waitForFunction(() => !document.querySelector('#frList [data-friend="u2"]'));
+    assert.notEqual((await statusOf(page, '#panAmigos')).trim(), '');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+}
+
+test('friends: signing out forgets the friend', async () => {
+  const { ctx, page, errors } = await profilePage({ n: 200, setup: withLeo() });
+  await openLeo(page);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('#friendDlg').open);
+  await page.click('#tabSeguridad');
+  await page.click('#acctOut');
+  await page.waitForSelector('#acctEmail:not([hidden])');
+  assert.equal(await page.evaluate(() => document.querySelector('#friendDlg').open), false);
+  assert.equal((await page.textContent('#friendBody')).trim(), '');
+  assert.equal(await page.locator('#frList li').count(), 0);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
