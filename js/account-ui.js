@@ -2,6 +2,7 @@
 // de autenticación), verificación en dos pasos, cerrar sesión y borrar la cuenta.
 // La biblioteca de Supabase (≈220 kB) solo se carga si abres la ventana o ya tenías sesión.
 import { createSync, supabaseApi } from './account.js';
+import { profileApi } from './profile.js';
 import { createCaptcha } from './turnstile.js';
 
 const LIB = 'vendor/supabase-2.120.0.js';
@@ -32,7 +33,7 @@ const AUTH_ERRORS = [
 ];
 const explain = (err, fallback) => AUTH_ERRORS.find(([re]) => re.test(`${err?.message ?? ''} ${err?.code ?? ''} ${err?.status ?? ''}`))?.[1] ?? fallback;
 
-export function initAccount({ url, key, captchaKey = '', store, sound, onSynced = () => {}, open: openDlg, close: closeDlg }) {
+export function initAccount({ url, key, captchaKey = '', store, sound, wallet, onSynced = () => {}, open: openDlg, close: closeDlg }) {
   const dlg = $('acctDlg');
   const btn = $('userBtn');
   const forms = { email: $('acctEmail'), code: $('acctCode'), mfa: $('acctMfa'), in: $('acctIn') };
@@ -126,9 +127,15 @@ export function initAccount({ url, key, captchaKey = '', store, sound, onSynced 
       console.warn('No se pudieron traer tus listas', err);
       msg('in', 'No se pudieron traer tus listas ahora. Lo que cambies se guardará cuando vuelva la conexión.', true);
     }
+    try {
+      await wallet.signIn(profileApi(client));
+    } catch (err) {
+      console.warn('No se pudieron traer tus monedas', err);
+    }
   }
   function signedOut() {
     sync?.stop(); sync = null;
+    wallet.signOut();
     pendingMfa = false;
     enrolling = null;
     $('acctEnroll').hidden = true;

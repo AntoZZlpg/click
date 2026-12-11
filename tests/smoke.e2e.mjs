@@ -421,20 +421,23 @@ test('icons float behind the page on home and catalog, without blocking clicks',
   await ctx.close();
 });
 
+// Un icono del fondo que se ve y no tiene nada encima
+const skyPoint = page => page.evaluate(() => {
+  const busy = 'button, a, input, select, label, .tile, .gcase, .htile, .app-btn, .hints, .bar, .rail, .search, .tray, .vs';
+  for (const el of document.querySelectorAll('.sky__it:not(.is-pop)')) {
+    const r = el.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue;
+    const top = document.elementFromPoint(x, y);
+    if (top && !top.closest(busy)) return { x, y };
+  }
+  return null;
+});
+
 test('tapping a background icon in empty space collects a coin', async () => {
   const { page, ctx } = await open({ view: 'home', reducedMotion: 'reduce' });
   assert.equal(await page.isVisible('#coins'), false);
-  const pt = await page.evaluate(() => {
-    const busy = 'button, a, input, select, label, .tile, .gcase, .htile, .app-btn, .hints, .bar, .rail, .search, .tray, .vs';
-    for (const el of document.querySelectorAll('.sky__it')) {
-      const r = el.getBoundingClientRect();
-      const x = r.left + r.width / 2, y = r.top + r.height / 2;
-      if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue;
-      const top = document.elementFromPoint(x, y);
-      if (top && !top.closest(busy)) return { x, y };
-    }
-    return null;
-  });
+  const pt = await skyPoint(page);
   assert.ok(pt, 'an icon is visible in empty space');
   await page.mouse.click(pt.x, pt.y);
   await page.waitForSelector('#coins:not([hidden])');
@@ -590,7 +593,11 @@ function fakeSupabase(n = 100) {
     genres: ['Aventura'], developer: i % 6 ? 'Estudio Falso' : null, popularity: n - i,
   }));
   const asked = [], writes = [];
-  const account = { rows: [{ game_id: 5001, fav: true, own: false, done: false }], coins: 7, factors: [], aal: 'aal1', email: '' };
+  const account = {
+    rows: [{ game_id: 5001, fav: true, own: false, done: false }], factors: [], aal: 'aal1', email: '',
+    profile: { display_name: null, avatar: {}, banner: 'b-cielo', showcase: [], friend_code: 'CK-12345678', coins: 7, items: [] },
+    claimed: false,
+  };
   const handler = async route => {
     const u = new URL(route.request().url());
     const p = u.searchParams;
@@ -644,11 +651,25 @@ function fakeSupabase(n = 100) {
     if (u.pathname === '/auth/v1/logout') return route.fulfill({ status: 204, headers: cors });
     if (u.pathname.startsWith('/auth/v1/')) return route.fulfill({ status: 404, headers: cors, contentType: 'application/json', body: '{}' });
     const path = u.pathname.replace('/rest/v1/', '');
+    // Funciones del perfil (0007)
+    const pr = account.profile;
+    if (path === 'rpc/my_profile') return ok(pr);
+    if (path === 'rpc/claim_guest_coins') {
+      const c = account.claimed ? 0 : Math.min(Math.max(body?.p_n ?? 0, 0), 100);
+      account.claimed = true;
+      pr.coins += c;
+      return ok({ coins: pr.coins, claimed: c });
+    }
+    if (path === 'rpc/earn_coins') {
+      const g = Math.min(Math.max(body?.p_taps ?? 0, 0), 300);
+      pr.coins += g;
+      return ok({ coins: pr.coins, granted: g, left: 300 - g });
+    }
     if (req.method() !== 'GET') return route.fulfill({ status: path.startsWith('rpc/') ? 200 : 201, headers: cors, contentType: 'application/json', body: path.startsWith('rpc/') ? 'null' : '[]' });
     if (path === 'user_games') return json(account.rows);
     if (path === 'profiles') {
       const one = /vnd\.pgrst\.object/.test(req.headers().accept ?? '');
-      return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify(one ? { coins: account.coins } : [{ coins: account.coins }]) });
+      return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify(one ? { coins: account.profile.coins } : [{ coins: account.profile.coins }]) });
     }
     if (path === 'genres') return json([{ name_es: 'Aventura', name_en: 'Adventure' }]);
     if (path === 'games') return json([{ summary_en: null, blurb_es: 'Una descripción traída de la base de datos.', artwork_ids: [], screenshot_ids: [], hours_complete: null }]);
@@ -734,7 +755,7 @@ test('account: sign in with an emailed code, lists join the account, changes are
   assert.match(await page.textContent('#acctIn'), /ana@example\.com/);
   // Lo de la cuenta llega a este aparato y lo de este aparato sube a la cuenta
   await page.waitForFunction(() => document.querySelector('[data-count="fav"]').textContent === '1');
-  assert.equal(await page.textContent('#coinsN'), '7');
+  await page.waitForFunction(() => document.querySelector('#coinsN').textContent === '7');
   await page.waitForFunction(() => true);
   assert.ok(fake.writes.some(w => w.path === '/rest/v1/user_games' && w.method === 'POST' && JSON.stringify(w.body).includes('"game_id":5002') && JSON.stringify(w.body).includes('"done":true')));
   assert.match(await page.getAttribute('#userBtn', 'aria-label'), /ana@example\.com/);
@@ -763,6 +784,45 @@ test('account: sign in with an emailed code, lists join the account, changes are
   assert.ok(fake.writes.some(w => w.path === '/rest/v1/rpc/delete_my_account'));
   assert.match(await page.textContent('#acctDlg [role="status"]:not(:empty)'), /borrad/i);
   assert.equal(await page.textContent('[data-count="fav"]'), '2');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('account: signed-in taps are counted by the server in batches, not on the device', async () => {
+  const fake = fakeSupabase(100);
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, reducedMotion: 'reduce' });
+  await serve(ctx, { supabase: fake.handler });
+  await ctx.addInitScript(() => { localStorage.setItem('click.booted', 'true'); localStorage.setItem('click.coins', '3'); window.__CLICK_TURNSTILE__ = 'clave-prueba'; });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto(ORIGIN + '/#inicio');
+  await page.waitForSelector('#homeRow .htile');
+  await page.click('#userBtn');
+  await page.fill('#acctEmail input[type="email"]', 'ana@example.com');
+  await page.check('#acctAge');
+  await page.check('#acctPrivacy');
+  await page.click('#acctEmail button[type="submit"]');
+  await page.fill('#acctCode input', '123456');
+  await page.click('#acctCode button[type="submit"]');
+  // Las 3 monedas de invitado pasan a la cuenta (7 + 3)
+  await page.waitForFunction(() => document.querySelector('#coinsN').textContent === '10');
+  assert.deepEqual(fake.writes.find(w => w.path === '/rest/v1/rpc/claim_guest_coins').body, { p_n: 3 });
+  assert.equal(await page.evaluate(() => localStorage.getItem('click.coins')), '0');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#acctDlg', { state: 'hidden' });
+  for (let i = 0; i < 2; i++) {
+    const pt = await skyPoint(page);
+    assert.ok(pt, 'an icon is visible in empty space');
+    await page.mouse.click(pt.x, pt.y);
+  }
+  await page.waitForFunction(() => document.querySelector('#coinsN').textContent === '12');
+  assert.equal(await page.evaluate(() => localStorage.getItem('click.coins')), '0');
+  const earns = () => fake.writes.filter(w => w.path === '/rest/v1/rpc/earn_coins');
+  for (let t = 0; t < 80 && !earns().length; t++) await page.waitForTimeout(100);
+  assert.deepEqual(earns().map(w => w.body), [{ p_taps: 2 }], 'una sola tanda con los dos toques');
+  assert.equal(await page.textContent('#coinsN'), '12');
   assert.deepEqual(errors, []);
   await ctx.close();
 });

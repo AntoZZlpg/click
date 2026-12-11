@@ -5,6 +5,7 @@ import { gameHash, gamePath } from './links.js';
 import { initAccount } from './account-ui.js';
 import { coverHTML, caseHTML, cardHTML, esc } from './cover.js';
 import { initBackdrop } from './backdrop.js';
+import { createWallet } from './wallet.js';
 import { initCalendar } from './calendar.js';
 import { LEGACY, localCover } from './legacy.js';
 import { runBoot } from './boot.js';
@@ -720,11 +721,14 @@ export function startApp({ store, sound, catalog: given }) {
     $('coinsN').textContent = String(n);
     coinsEl.title = `${n} ${n === 1 ? 'moneda' : 'monedas'}: toca los iconos del fondo para ganar más`;
   };
-  showCoins(store.get('coins', 0));
+  // Sin cuenta, las monedas se guardan en este aparato; con cuenta, las cuenta el servidor
+  const wallet = createWallet({ store });
+  wallet.onChange(showCoins);
+  showCoins(wallet.value());
   initBackdrop({
-    store, sound,
-    onCoin(n) {
-      showCoins(n);
+    sound,
+    onCoin() {
+      const n = wallet.tap();
       if (motionOn()) coinsEl.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25)', offset: 0.35 }, { transform: 'none' }], { duration: 360, easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)' });
       if (n % 10 === 0) { burst(coinsEl, { colors: ['#FFC42E', '#FF4554', '#00C3E3'], count: 14 }); setTimeout(() => sound.play('fanfare'), 120); }
     },
@@ -732,7 +736,7 @@ export function startApp({ store, sound, catalog: given }) {
 
   // ---------- Cuenta: entrar con un código, listas y monedas en la nube ----------
   initAccount({
-    url: SUPABASE_URL, key: SUPABASE_KEY, store, sound,
+    url: SUPABASE_URL, key: SUPABASE_KEY, store, sound, wallet,
     // __CLICK_TURNSTILE__ solo lo ponen las pruebas, para usar un Turnstile falso
     captchaKey: window.__CLICK_TURNSTILE__ ?? TURNSTILE_SITE_KEY,
     open(d) {
@@ -746,7 +750,6 @@ export function startApp({ store, sound, catalog: given }) {
       setTimeout(() => d.close(), reduced() ? 0 : 200);
     },
     onSynced() {
-      showCoins(store.get('coins', 0));
       renderTray();
       render({ animate: false });
       if (view === 'home') home.render();

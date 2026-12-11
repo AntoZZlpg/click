@@ -41,7 +41,8 @@ export function skyLayout(n, rand = Math.random) {
 // Zonas que tapan el fondo o que ya responden a clics: ahí no se revientan iconos.
 const BUSY = 'button, a, input, select, textarea, label, summary, dialog, [role="button"], .tile, .gcase, .htile, .rail, .search, .tray, .vs, .coins';
 
-export function initBackdrop({ store, sound, onCoin = () => {} }) {
+// onCoin() cuenta la moneda (la lleva wallet.js en app.js)
+export function initBackdrop({ sound, onCoin = () => {} }) {
   const sky = document.createElement('div');
   sky.className = 'sky';
   sky.setAttribute('aria-hidden', 'true');
@@ -65,8 +66,7 @@ export function initBackdrop({ store, sound, onCoin = () => {} }) {
   function pop(el, x, y) {
     if (el.classList.contains('is-pop')) return;
     el.classList.add('is-pop');
-    const coins = store.get('coins', 0) + 1;
-    store.set('coins', coins);
+    onCoin();
     sound.play('coin');
     const plus = document.createElement('span');
     plus.className = 'coin-plus';
@@ -83,7 +83,6 @@ export function initBackdrop({ store, sound, onCoin = () => {} }) {
       setTimeout(() => plus.remove(), 600);
       respawn(el);
     }
-    onCoin(coins);
   }
 
   document.addEventListener('click', e => {

@@ -1,4 +1,5 @@
 // Cuenta: une las listas de este aparato con las de la cuenta y guarda cada cambio.
+// (Las monedas no: las lleva wallet.js y las cuenta el servidor.)
 // La lógica no sabe nada de Supabase: habla con un «api» pequeño (supabaseApi abajo).
 const LISTS = ['fav', 'own', 'done'];
 const isGame = id => /^\d+$/.test(id); // solo los juegos del catálogo pueden guardarse en la cuenta
@@ -7,7 +8,6 @@ export function createSync({ store, api, wait = 400 }) {
   let off = null;
   let timer = 0;
   let rows = new Map(); // game_id -> cambios pendientes
-  let coins = null;
   const prev = {};
 
   function queue(id, list, on) {
@@ -19,21 +19,17 @@ export function createSync({ store, api, wait = 400 }) {
   async function flush() {
     clearTimeout(timer);
     const batch = [...rows.values()];
-    const c = coins;
-    rows = new Map(); coins = null;
+    rows = new Map();
     try {
       if (batch.length) await api.saveFlags(batch);
-      if (c != null) await api.saveCoins(c);
     } catch (err) {
       console.warn('No se pudo guardar en la cuenta; se reintentará con el próximo cambio', err);
       for (const r of batch) rows.set(r.game_id, { ...r, ...rows.get(r.game_id) });
-      if (coins == null) coins = c;
     }
   }
 
   function onChange(key, val) {
-    if (key === 'coins') coins = val;
-    else if (LISTS.includes(key)) {
+    if (LISTS.includes(key)) {
       const now = new Set(Array.isArray(val) ? val : []);
       for (const id of now) if (!prev[key].has(id)) queue(id, key, true);
       for (const id of prev[key]) if (!now.has(id)) queue(id, key, false);
@@ -45,7 +41,7 @@ export function createSync({ store, api, wait = 400 }) {
 
   return {
     async start() {
-      const [server, serverCoins] = await Promise.all([api.loadLists(), api.loadCoins()]);
+      const server = await api.loadLists();
       for (const list of LISTS) {
         const local = store.list(list);
         const there = server.filter(r => r[list]).map(r => String(r.game_id));
@@ -54,10 +50,6 @@ export function createSync({ store, api, wait = 400 }) {
         store.set(list, [...new Set([...local, ...there])]);
         prev[list] = new Set(store.list(list));
       }
-      const mine = Number(store.get('coins', 0)) || 0;
-      const best = Math.max(mine, Number(serverCoins) || 0);
-      store.set('coins', best);
-      if (best > (Number(serverCoins) || 0)) coins = best;
       await flush();
       off = store.onChange(onChange);
     },
@@ -65,7 +57,7 @@ export function createSync({ store, api, wait = 400 }) {
     stop() {
       off?.(); off = null;
       clearTimeout(timer);
-      rows = new Map(); coins = null;
+      rows = new Map();
     },
   };
 }
@@ -84,7 +76,5 @@ export function supabaseApi(client, uid) {
       }
       for (const g of groups.values()) check(await client.from('user_games').upsert(g, { onConflict: 'user_id,game_id' }));
     },
-    loadCoins: async () => check(await client.from('profiles').select('coins').eq('id', uid).maybeSingle())?.coins ?? 0,
-    saveCoins: async n => { check(await client.from('profiles').update({ coins: n }).eq('id', uid)); },
   };
 }
