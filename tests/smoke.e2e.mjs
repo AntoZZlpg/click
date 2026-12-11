@@ -1,4 +1,5 @@
 import { test, before, after } from 'node:test';
+import { PIECES } from '../js/avatar.js';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { serve, ORIGIN } from './serve.mjs';
@@ -660,6 +661,19 @@ function fakeSupabase(n = 100) {
       pr.coins += c;
       return ok({ coins: pr.coins, claimed: c });
     }
+    if (path === 'rpc/update_profile') {
+      // el servidor falso prohíbe «malo»
+      if (/malo/i.test(body?.p_name ?? '')) return route.fulfill({ status: 400, headers: cors, contentType: 'application/json', body: JSON.stringify({ code: 'P0001', details: null, hint: null, message: 'palabra' }) });
+      Object.assign(pr, { display_name: (body.p_name ?? '').trim().replace(/\s+/g, ' ') || null, avatar: body.p_avatar, banner: body.p_banner, showcase: body.p_showcase ?? [] });
+      return ok(pr);
+    }
+    if (path === 'rpc/buy_item') {
+      const price = PIECES.find(x => x.id === body?.p_item)?.price ?? 0;
+      if (pr.coins < price) return route.fulfill({ status: 400, headers: cors, contentType: 'application/json', body: JSON.stringify({ code: 'P0001', details: null, hint: null, message: 'sin_monedas' }) });
+      pr.coins -= price;
+      pr.items = [...pr.items, body.p_item].sort();
+      return ok({ coins: pr.coins, items: pr.items });
+    }
     if (path === 'rpc/earn_coins') {
       const g = Math.min(Math.max(body?.p_taps ?? 0, 0), 300);
       pr.coins += g;
@@ -778,6 +792,7 @@ test('account: sign in with an emailed code, lists join the account, changes are
   // Borrar la cuenta: pide confirmación y deja las listas en este aparato
   await page.click('#userBtn');
   await page.waitForSelector('#acctIn:not([hidden])');
+  await page.click('#tabSeguridad');
   await page.click('#acctDelBox summary');
   await page.click('#acctDel');
   await page.waitForSelector('#acctEmail:not([hidden])');
@@ -845,6 +860,116 @@ async function accountPage({ turnstile, key = 'clave-prueba' } = {}) {
   return { fake, ctx, page, asked };
 }
 
+// Entra con el código del correo y deja abierta «Tu cuenta»
+async function profilePage({ coins } = {}) {
+  const { fake, ctx, page } = await accountPage({ turnstile: 'ok' });
+  if (coins != null) fake.account.profile.coins = coins;
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.click('#acctEmail button[type="submit"]');
+  await page.fill('#acctCode input', '123456');
+  await page.click('#acctCode button[type="submit"]');
+  await page.waitForSelector('#acctIn:not([hidden])');
+  await page.waitForFunction(() => document.querySelector('#profCode')?.textContent.startsWith('CK-'));
+  return { fake, ctx, page, errors };
+}
+const rpcBodies = (fake, fn) => fake.writes.filter(w => w.path === `/rest/v1/rpc/${fn}`).map(w => w.body);
+
+test('profile: shows the friend code, saves a tidy name and puts the avatar in the top bar', async () => {
+  const { fake, ctx, page, errors } = await profilePage();
+  assert.equal(await page.getAttribute('#tabPerfil', 'aria-selected'), 'true');
+  assert.equal(await page.textContent('#profCode'), 'CK-12345678');
+  assert.equal(await page.locator('#userBtn svg[viewBox="0 0 100 100"]').count(), 1, 'el avatar sale arriba');
+  await page.fill('#profName', '  Ana   Pro ');
+  await page.click('#profSave');
+  await page.waitForFunction(() => /Guardado/.test(document.querySelector('#panPerfil [role="status"]').textContent));
+  assert.equal(rpcBodies(fake, 'update_profile').at(-1).p_name, 'Ana Pro');
+  assert.equal(await page.inputValue('#profName'), 'Ana Pro');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('profile: a name with a bad word shows the server message; a bad format is caught before sending', async () => {
+  const { fake, ctx, page, errors } = await profilePage();
+  await page.fill('#profName', 'ab');
+  await page.click('#profSave');
+  await page.waitForFunction(() => /de 3 a 20/i.test(document.querySelector('#panPerfil [role="status"]').textContent));
+  assert.equal(rpcBodies(fake, 'update_profile').length, 0);
+  assert.equal(await page.getAttribute('#profName', 'aria-invalid'), 'true');
+  // Lo que la web no conoce, lo para el servidor y se ve su mensaje
+  await page.fill('#profName', 'Señor Malo');
+  await page.click('#profSave');
+  await page.waitForFunction(() => /no está permitido/.test(document.querySelector('#panPerfil [role="status"]').textContent));
+  // (el navegador apunta el 400 del servidor en la consola; eso es lo esperado)
+  assert.deepEqual(errors.filter(e => !/status of 400/.test(e)), []);
+  await ctx.close();
+});
+
+test('tabs: arrow keys move between Perfil, Avatar, Tienda and Seguridad', async () => {
+  const { ctx, page, errors } = await profilePage();
+  await page.focus('#tabPerfil');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.getAttribute('#tabAvatar', 'aria-selected'), 'true');
+  assert.equal(await page.isVisible('#panAvatar'), true);
+  assert.equal(await page.isVisible('#panPerfil'), false);
+  await page.keyboard.press('End');
+  assert.equal(await page.getAttribute('#tabSeguridad', 'aria-selected'), 'true');
+  assert.match(await page.textContent('#panSeguridad'), /ana@example\.com/);
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.getAttribute('#tabPerfil', 'aria-selected'), 'true');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('shop: buying needs enough coins; a bought piece can be worn', async () => {
+  const { fake, ctx, page, errors } = await profilePage({ coins: 7 });
+  await page.click('#tabTienda');
+  const card = '#shopList [data-item="m-colmillo"]';
+  await page.click(`${card} [data-buy]`);
+  await page.waitForFunction(() => /Te faltan/.test(document.querySelector('#panTienda [role="status"]').textContent));
+  assert.equal(rpcBodies(fake, 'buy_item').length, 0, 'no se intenta comprar sin monedas');
+  // Con monedas: pide confirmación y compra
+  fake.account.profile.coins = 500;
+  await page.click('#tabSeguridad');
+  await page.click('#acctOut');
+  await page.waitForSelector('#acctEmail:not([hidden])');
+  await page.click('#acctEmail button[type="submit"]');
+  await page.fill('#acctCode input', '123456');
+  await page.click('#acctCode button[type="submit"]');
+  await page.waitForFunction(() => document.querySelector('#coinsN').textContent === '500');
+  await page.click('#tabTienda');
+  await page.click(`${card} [data-try]`);
+  assert.ok((await page.innerHTML('#shopPreview')).includes('M53 71.5'), 'se prueba el colmillo');
+  await page.click(`${card} [data-buy]`);
+  await page.click(`${card} [data-yes]`);
+  await page.waitForFunction(() => document.querySelector('#coinsN').textContent === '460');
+  assert.deepEqual(rpcBodies(fake, 'buy_item'), [{ p_item: 'm-colmillo' }]);
+  assert.equal(await page.locator(card).count(), 0, 'lo comprado ya no está a la venta');
+  // En Avatar ya no tiene candado y se puede guardar puesto
+  await page.click('#tabAvatar');
+  await page.click('#avSlots [data-slot="mouth"]');
+  const piece = '#avGrid [data-piece="m-colmillo"]';
+  assert.equal(await page.locator(`${piece} .av__lock`).count(), 0);
+  await page.click(piece);
+  await page.click('#avSave');
+  await page.waitForFunction(() => /Guardado/.test(document.querySelector('#panAvatar [role="status"]').textContent));
+  assert.equal(rpcBodies(fake, 'update_profile').at(-1).p_avatar.mouth, 'm-colmillo');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('avatar: a locked piece opens the shop with it on show', async () => {
+  const { ctx, page, errors } = await profilePage();
+  await page.click('#tabAvatar');
+  await page.click('#avSlots [data-slot="extra"]');
+  await page.click('#avGrid [data-piece="x-corona"]');
+  assert.equal(await page.getAttribute('#tabTienda', 'aria-selected'), 'true');
+  assert.ok((await page.innerHTML('#shopPreview')).includes('#FFC42E'), 'se ve la corona');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('account: sends the anti-bot token with the email request, a fresh one each time', async () => {
   const { fake, ctx, page, asked } = await accountPage({ turnstile: 'ok' });
   await page.click('#acctEmail button[type="submit"]');
@@ -906,6 +1031,7 @@ test('account: turn on two-step verification with an authenticator app', async (
   await page.waitForSelector('#acctIn:not([hidden])');
   assert.match(await page.textContent('#acctMfaState'), /desactivada/i);
   assert.match(await page.textContent('#acctIn'), /pierdes el móvil/);
+  await page.click('#tabSeguridad');
   await page.click('#acctMfaOn');
   await page.waitForSelector('#acctEnroll:not([hidden])');
   assert.match(await page.getAttribute('#acctQr', 'src'), /^data:image\/svg\+xml/);
@@ -950,6 +1076,7 @@ test('account: turn two-step verification off, and sign out on every device', as
   await page.fill('#acctMfa input', '654321');
   await page.click('#acctMfa button[type="submit"]');
   await page.waitForSelector('#acctIn:not([hidden])');
+  await page.click('#tabSeguridad');
   await page.click('#acctMfaOffBox summary');
   await page.click('#acctMfaOff');
   await page.waitForFunction(() => /desactivada/i.test(document.querySelector('#acctMfaState').textContent));

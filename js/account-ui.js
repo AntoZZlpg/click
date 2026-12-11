@@ -33,7 +33,7 @@ const AUTH_ERRORS = [
 ];
 const explain = (err, fallback) => AUTH_ERRORS.find(([re]) => re.test(`${err?.message ?? ''} ${err?.code ?? ''} ${err?.status ?? ''}`))?.[1] ?? fallback;
 
-export function initAccount({ url, key, captchaKey = '', store, sound, wallet, onSynced = () => {}, open: openDlg, close: closeDlg }) {
+export function initAccount({ url, key, captchaKey = '', store, sound, wallet, catalog, onSynced = () => {}, open: openDlg, close: closeDlg }) {
   const dlg = $('acctDlg');
   const btn = $('userBtn');
   const forms = { email: $('acctEmail'), code: $('acctCode'), mfa: $('acctMfa'), in: $('acctIn') };
@@ -45,6 +45,38 @@ export function initAccount({ url, key, captchaKey = '', store, sound, wallet, o
   let checking = null;
   let enrolling = null;   // factor que se está activando
   const captcha = createCaptcha({ siteKey: url ? captchaKey : '', el: $('acctCaptcha') });
+  let profileUi = null;   // pestañas Perfil, Avatar y Tienda (profile-ui.js, se carga al entrar)
+  const guestFace = btn.innerHTML;
+
+  // Pestañas de la cuenta. Viven aquí y no en profile-ui.js: «Seguridad» (cerrar sesión,
+  // borrar la cuenta) tiene que funcionar aunque no se pueda cargar lo demás.
+  const TABS = ['Perfil', 'Avatar', 'Tienda', 'Seguridad'];
+  const tabWatchers = new Set();
+  const tabs = {
+    select(name, focus = false) {
+      for (const t of TABS) {
+        const on = t === name;
+        $(`tab${t}`).setAttribute('aria-selected', String(on));
+        $(`tab${t}`).tabIndex = on ? 0 : -1;
+        $(`pan${t}`).hidden = !on;
+      }
+      if (focus) $(`tab${name}`).focus();
+      for (const fn of tabWatchers) fn(name);
+    },
+    onShow: fn => tabWatchers.add(fn),
+  };
+  TABS.forEach((t, i) => {
+    $(`tab${t}`).addEventListener('click', () => { tabs.select(t); sound.play('tick'); });
+    $(`tab${t}`).addEventListener('keydown', e => {
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: TABS.length - 1 }[e.key];
+      if (to == null) return;
+      e.preventDefault();
+      tabs.select(TABS[(to + TABS.length) % TABS.length], true);
+      sound.play('tick');
+    });
+  });
+  // El avatar de la cuenta en el botón de arriba (o el de invitado)
+  const setFace = svg => { btn.innerHTML = svg ?? guestFace; };
 
   const say = (box, text = '', error = false) => {
     const el = box.querySelector(':scope > [role="status"]');
@@ -54,6 +86,7 @@ export function initAccount({ url, key, captchaKey = '', store, sound, wallet, o
   const msg = (panel, text, error) => say(forms[panel], text, error);
   function show(panel) {
     for (const [k, el] of Object.entries(forms)) el.hidden = k !== panel;
+    dlg.classList.toggle('acct--in', panel === 'in');
     const first = forms[panel].querySelector('input, button');
     if (dlg.open) first?.focus();
   }
@@ -127,15 +160,28 @@ export function initAccount({ url, key, captchaKey = '', store, sound, wallet, o
       console.warn('No se pudieron traer tus listas', err);
       msg('in', 'No se pudieron traer tus listas ahora. Lo que cambies se guardará cuando vuelva la conexión.', true);
     }
+    const api = profileApi(client);
     try {
-      await wallet.signIn(profileApi(client));
+      await wallet.signIn(api);
     } catch (err) {
       console.warn('No se pudieron traer tus monedas', err);
+    }
+    try {
+      const { initProfile } = await import('./profile-ui.js');
+      if (!sync) return; // cerró sesión mientras tanto
+      profileUi ??= initProfile({ api, wallet, catalog, store, sound, tabs, onAvatar: setFace });
+      await profileUi.load();
+    } catch (err) {
+      console.warn('No se pudo cargar el perfil', err);
+      msg('in', 'No se pudo cargar tu perfil ahora. Prueba a recargar la página.', true);
     }
   }
   function signedOut() {
     sync?.stop(); sync = null;
     wallet.signOut();
+    profileUi?.reset();
+    setFace(null);
+    tabs.select('Perfil');
     pendingMfa = false;
     enrolling = null;
     $('acctEnroll').hidden = true;

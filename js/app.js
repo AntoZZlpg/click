@@ -95,7 +95,7 @@ export function startApp({ store, sound, catalog: given }) {
   const hasFilters = () => !!(state.q || state.platform || state.genre || state.players);
 
   // ---------- Pestañas ----------
-  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  const tabs = [...document.querySelectorAll('.tabs [role="tab"]')];
   const tabsEl = document.querySelector('.tabs');
   function setTab(tab, { instant = false } = {}) {
     state.tab = tab;
@@ -736,7 +736,7 @@ export function startApp({ store, sound, catalog: given }) {
 
   // ---------- Cuenta: entrar con un código, listas y monedas en la nube ----------
   initAccount({
-    url: SUPABASE_URL, key: SUPABASE_KEY, store, sound, wallet,
+    url: SUPABASE_URL, key: SUPABASE_KEY, store, sound, wallet, catalog,
     // __CLICK_TURNSTILE__ solo lo ponen las pruebas, para usar un Turnstile falso
     captchaKey: window.__CLICK_TURNSTILE__ ?? TURNSTILE_SITE_KEY,
     open(d) {

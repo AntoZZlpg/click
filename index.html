@@ -86,7 +86,7 @@
     <header class="bar">
       <div class="bar__left">
       <button class="avatar" id="userBtn" type="button" aria-label="Tu cuenta: sin entrar" aria-haspopup="dialog">
-        <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="24" fill="var(--red)"/><circle cx="24" cy="19" r="8" fill="#fff"/><path d="M10 40c2.5-7.5 8-11 14-11s11.5 3.5 14 11" fill="#fff"/></svg>
+        <svg class="avatar__guest" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="24" fill="var(--red)"/><circle cx="24" cy="19" r="8" fill="#fff"/><path d="M10 40c2.5-7.5 8-11 14-11s11.5 3.5 14 11" fill="#fff"/></svg>
       </button>
             <span class="coins" id="coins" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#FFC42E"/><circle cx="12" cy="12" r="7.2" fill="none" stroke="#E09B00" stroke-width="1.4"/><rect x="10.6" y="7" width="2.8" height="10" rx="1.4" fill="#fff" opacity=".75"/></svg><b id="coinsN">0</b><span class="sr-only"> monedas</span></span>
       <a class="logo" href="#" id="homeLink" aria-label="CLICK!, volver al inicio">
@@ -297,6 +297,59 @@
       <p class="acct__msg" role="status"></p>
     </form>
     <div id="acctIn" hidden>
+      <div class="ptabs" role="tablist" aria-label="Tu cuenta">
+        <button class="ptab" type="button" role="tab" id="tabPerfil" aria-controls="panPerfil" aria-selected="true">Perfil</button>
+        <button class="ptab" type="button" role="tab" id="tabAvatar" aria-controls="panAvatar" aria-selected="false" tabindex="-1">Avatar</button>
+        <button class="ptab" type="button" role="tab" id="tabTienda" aria-controls="panTienda" aria-selected="false" tabindex="-1">Tienda</button>
+        <button class="ptab" type="button" role="tab" id="tabSeguridad" aria-controls="panSeguridad" aria-selected="false" tabindex="-1">Seguridad</button>
+      </div>
+
+      <section class="ppanel" role="tabpanel" id="panPerfil" aria-labelledby="tabPerfil">
+        <div class="prof__card">
+          <div class="prof__banner" id="profBanner"></div>
+          <div class="prof__face" id="profFace"></div>
+          <p class="prof__shown" id="profShown"></p>
+        </div>
+        <label class="field"><span>Tu nombre</span><input id="profName" maxlength="20" autocomplete="nickname" spellcheck="false" aria-describedby="profNameHint"></label>
+        <p class="acct__note" id="profNameHint">De 3 a 20 letras o números (también espacios, _ y -). Así te verán tus amigos.</p>
+        <div class="prof__code">
+          <span>Tu código de amigo</span>
+          <b id="profCode">…</b>
+          <button class="btn btn--quiet btn--sm" type="button" id="profCopy">Copiar</button>
+        </div>
+        <fieldset class="prof__set">
+          <legend>Tus 3 juegos</legend>
+          <div class="prof__show" id="profShow"></div>
+          <p class="acct__note" id="profShowNote" hidden>Marca juegos como favoritos, que tienes o que has terminado, y podrás enseñarlos aquí.</p>
+        </fieldset>
+        <fieldset class="prof__set">
+          <legend>Fondo del perfil</legend>
+          <div class="prof__banners" id="profBanners"></div>
+        </fieldset>
+        <button class="btn" type="button" id="profSave">Guardar perfil</button>
+        <p class="acct__msg" role="status"></p>
+      </section>
+
+      <section class="ppanel" role="tabpanel" id="panAvatar" aria-labelledby="tabAvatar" hidden>
+        <div class="av__stage" id="avPreview"></div>
+        <div class="av__slots" id="avSlots"></div>
+        <div class="av__grid" id="avGrid"></div>
+        <button class="btn" type="button" id="avSave">Guardar avatar</button>
+        <p class="acct__msg" role="status"></p>
+      </section>
+
+      <section class="ppanel" role="tabpanel" id="panTienda" aria-labelledby="tabTienda" hidden>
+        <p class="shop__wallet">Tienes <b id="shopCoins">0</b> monedas. Se ganan tocando los iconos del fondo, hasta 300 al día.</p>
+        <div class="shop__kinds" id="shopKinds">
+          <button class="chip" type="button" data-kind="avatar" aria-pressed="true">Avatar</button>
+          <button class="chip" type="button" data-kind="banner" aria-pressed="false">Fondos</button>
+        </div>
+        <div class="shop__preview" id="shopPreview"></div>
+        <ul class="shop__list" id="shopList"></ul>
+        <p class="acct__msg" role="status"></p>
+      </section>
+
+      <section class="ppanel" role="tabpanel" id="panSeguridad" aria-labelledby="tabSeguridad" hidden>
       <p class="acct__lead">Has entrado como <b id="acctWho"></b>. Tus listas y tus monedas se guardan en tu cuenta.</p>
       <section class="acct__sec" aria-labelledby="acctSecTitle">
         <h3 id="acctSecTitle">Verificación en dos pasos</h3>
@@ -333,6 +386,7 @@
         <p>Se borran tu cuenta y todo lo guardado en ella. Las listas de este dispositivo se quedan.</p>
         <button class="btn btn--danger" type="button" id="acctDel">Borrar mi cuenta para siempre</button>
       </details>
+      </section>
       <p class="acct__msg" role="status"></p>
     </div>
   </div>
