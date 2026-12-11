@@ -87,6 +87,7 @@
       <div class="bar__left">
       <button class="avatar" id="userBtn" type="button" aria-label="Tu cuenta: sin entrar" aria-haspopup="dialog">
         <svg class="avatar__guest" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="24" fill="var(--red)"/><circle cx="24" cy="19" r="8" fill="#fff"/><path d="M10 40c2.5-7.5 8-11 14-11s11.5 3.5 14 11" fill="#fff"/></svg>
+        <span class="avatar__badge" id="userBadge" aria-hidden="true" hidden></span>
       </button>
             <span class="coins" id="coins" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#FFC42E"/><circle cx="12" cy="12" r="7.2" fill="none" stroke="#E09B00" stroke-width="1.4"/><rect x="10.6" y="7" width="2.8" height="10" rx="1.4" fill="#fff" opacity=".75"/></svg><b id="coinsN">0</b><span class="sr-only"> monedas</span></span>
       <a class="logo" href="#" id="homeLink" aria-label="CLICK!, volver al inicio">
@@ -299,6 +300,7 @@
     <div id="acctIn" hidden>
       <div class="ptabs" role="tablist" aria-label="Tu cuenta">
         <button class="ptab" type="button" role="tab" id="tabPerfil" aria-controls="panPerfil" aria-selected="true">Perfil</button>
+        <button class="ptab" type="button" role="tab" id="tabAmigos" aria-controls="panAmigos" aria-selected="false" tabindex="-1">Amigos<span class="ptab__badge" id="tabBadge" hidden></span></button>
         <button class="ptab" type="button" role="tab" id="tabAvatar" aria-controls="panAvatar" aria-selected="false" tabindex="-1">Avatar</button>
         <button class="ptab" type="button" role="tab" id="tabTienda" aria-controls="panTienda" aria-selected="false" tabindex="-1">Tienda</button>
         <button class="ptab" type="button" role="tab" id="tabSeguridad" aria-controls="panSeguridad" aria-selected="false" tabindex="-1">Seguridad</button>
@@ -327,6 +329,33 @@
           <div class="prof__banners" id="profBanners"></div>
         </fieldset>
         <button class="btn" type="button" id="profSave">Guardar perfil</button>
+        <p class="acct__msg" role="status"></p>
+      </section>
+
+      <section class="ppanel" role="tabpanel" id="panAmigos" aria-labelledby="tabAmigos" hidden>
+        <form class="fr__add" id="frAdd" novalidate>
+          <label class="field"><span>Añadir un amigo con su código</span><input id="frCode" name="code" placeholder="CK-12345678" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" aria-describedby="frAddNote"></label>
+          <button class="btn" type="submit">Enviar solicitud</button>
+        </form>
+        <p class="acct__note" id="frAddNote">Comparte tu código solo con gente que conozcas. Lo tienes en «Perfil».</p>
+        <section class="fr__sec" id="frInBox" aria-labelledby="frInTitle" hidden>
+          <h3 id="frInTitle">Solicitudes</h3>
+          <ul class="fr__list" id="frIn"></ul>
+        </section>
+        <section class="fr__sec" aria-labelledby="frListTitle">
+          <h3 id="frListTitle">Tus amigos</h3>
+          <ul class="fr__list" id="frList"></ul>
+          <p class="fr__empty" id="frEmpty">Todavía no tienes amigos. Pásale tu código a alguien que conozcas y pídele el suyo.</p>
+        </section>
+        <section class="fr__sec" id="frOutBox" aria-labelledby="frOutTitle" hidden>
+          <h3 id="frOutTitle">Enviadas</h3>
+          <ul class="fr__list" id="frOut"></ul>
+        </section>
+        <details class="fr__blocked" id="frBlockedBox" hidden>
+          <summary>Bloqueados</summary>
+          <p class="acct__note">No pueden enviarte solicitudes ni ver tu perfil.</p>
+          <ul class="fr__list" id="frBlocked"></ul>
+        </details>
         <p class="acct__msg" role="status"></p>
       </section>
 

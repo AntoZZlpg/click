@@ -598,6 +598,10 @@ function fakeSupabase(n = 100) {
     rows: [{ game_id: 5001, fav: true, own: false, done: false }], factors: [], aal: 'aal1', email: '',
     profile: { display_name: null, avatar: {}, banner: 'b-cielo', showcase: [], friend_code: 'CK-12345678', coins: 7, items: [] },
     claimed: false,
+    // Amigos (0008): lo que contesta my_friends, perfiles de amigos y recomendaciones
+    friends: { friends: [], incoming: [], outgoing: [], blocked: [] },
+    friendProfiles: {},
+    messages: [],
   };
   const handler = async route => {
     const u = new URL(route.request().url());
@@ -678,6 +682,47 @@ function fakeSupabase(n = 100) {
       const g = Math.min(Math.max(body?.p_taps ?? 0, 0), 300);
       pr.coins += g;
       return ok({ coins: pr.coins, granted: g, left: 300 - g });
+    }
+    // Funciones de amigos (0008)
+    const fr = account.friends;
+    const refuse = message => route.fulfill({ status: 400, headers: cors, contentType: 'application/json', body: JSON.stringify({ code: 'P0001', details: null, hint: null, message }) });
+    if (path === 'rpc/my_friends') return ok(fr);
+    if (path === 'rpc/send_friend_request') {
+      if (body?.p_code === 'CK-00000000') return ok({ error: 'codigo' });
+      fr.outgoing.unshift({ id: 900 + fr.outgoing.length, code: body.p_code });
+      return ok({ status: 'sent' });
+    }
+    if (path === 'rpc/answer_friend_request') {
+      const r = fr.incoming.find(x => x.id === body?.p_id);
+      if (!r) return refuse('no_existe');
+      fr.incoming = fr.incoming.filter(x => x !== r);
+      if (body.p_accept) fr.friends.push({ id: r.user, name: r.name, avatar: r.avatar, code: r.code, unread: 0 });
+      return ok(null);
+    }
+    if (path === 'rpc/cancel_friend_request') { fr.outgoing = fr.outgoing.filter(x => x.id !== body?.p_id); return ok(null); }
+    if (path === 'rpc/remove_friend') { fr.friends = fr.friends.filter(x => x.id !== body?.p_user); return ok(null); }
+    if (path === 'rpc/block_user') {
+      const who = fr.friends.find(x => x.id === body?.p_user) ?? fr.incoming.map(x => ({ ...x, id: x.user })).find(x => x.id === body?.p_user);
+      fr.friends = fr.friends.filter(x => x.id !== body?.p_user);
+      fr.incoming = fr.incoming.filter(x => x.user !== body?.p_user);
+      fr.blocked.unshift({ id: body.p_user, name: who?.name ?? null, avatar: who?.avatar ?? {} });
+      return ok(null);
+    }
+    if (path === 'rpc/unblock_user') { fr.blocked = fr.blocked.filter(x => x.id !== body?.p_user); return ok(null); }
+    if (path === 'rpc/friend_profile') {
+      const f = account.friendProfiles[body?.p_user];
+      return f && fr.friends.some(x => x.id === body.p_user) ? ok(f) : refuse('no_amigo');
+    }
+    if (path === 'rpc/recommend_game') {
+      if (!fr.friends.some(x => x.id === body?.p_user)) return refuse('no_amigo');
+      account.messages.unshift({ id: 700 + account.messages.length, with: body.p_user, mine: true, kind: 'game', game_id: body.p_game, body: null, at: '2026-12-11T10:00:00Z' });
+      return ok(null);
+    }
+    if (path === 'rpc/conversation') {
+      const f = fr.friends.find(x => x.id === body?.p_user);
+      if (!f) return refuse('no_amigo');
+      f.unread = 0;
+      return ok(account.messages.filter(m => m.with === body.p_user).map(({ with: _, ...m }) => m));
     }
     if (req.method() !== 'GET') return route.fulfill({ status: path.startsWith('rpc/') ? 200 : 201, headers: cors, contentType: 'application/json', body: path.startsWith('rpc/') ? 'null' : '[]' });
     if (path === 'user_games') return json(account.rows);
@@ -861,9 +906,10 @@ async function accountPage({ turnstile, key = 'clave-prueba' } = {}) {
 }
 
 // Entra con el código del correo y deja abierta «Tu cuenta»
-async function profilePage({ coins } = {}) {
+async function profilePage({ coins, setup } = {}) {
   const { fake, ctx, page } = await accountPage({ turnstile: 'ok' });
   if (coins != null) fake.account.profile.coins = coins;
+  setup?.(fake.account);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
@@ -906,9 +952,11 @@ test('profile: a name with a bad word shows the server message; a bad format is 
   await ctx.close();
 });
 
-test('tabs: arrow keys move between Perfil, Avatar, Tienda and Seguridad', async () => {
+test('tabs: arrow keys move between Perfil, Amigos, Avatar, Tienda and Seguridad', async () => {
   const { ctx, page, errors } = await profilePage();
   await page.focus('#tabPerfil');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.getAttribute('#tabAmigos', 'aria-selected'), 'true');
   await page.keyboard.press('ArrowRight');
   assert.equal(await page.getAttribute('#tabAvatar', 'aria-selected'), 'true');
   assert.equal(await page.isVisible('#panAvatar'), true);
@@ -918,6 +966,92 @@ test('tabs: arrow keys move between Perfil, Avatar, Tienda and Seguridad', async
   assert.match(await page.textContent('#panSeguridad'), /ana@example\.com/);
   await page.keyboard.press('ArrowRight');
   assert.equal(await page.getAttribute('#tabPerfil', 'aria-selected'), 'true');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('tabs: the five tabs fit on a 375 px phone without cutting a label, even with a badge', async () => {
+  const { ctx, page, errors } = await profilePage({ setup: a => { a.friends.friends = [{ id: 'u2', name: 'Leo', avatar: {}, code: 'CK-22222222', unread: 12 }]; } });
+  await page.setViewportSize({ width: 375, height: 760 });
+  await page.waitForSelector('#tabBadge:not([hidden])');
+  const cut = await page.$$eval('.ptab', tabs => tabs.filter(t => t.scrollWidth > t.clientWidth + 1 || t.getBoundingClientRect().right > t.parentElement.getBoundingClientRect().right + 1).map(t => t.textContent));
+  assert.deepEqual(cut, []);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+const LEO = { id: 'u2', name: 'Leo', avatar: { hair: 'h-corto' }, code: 'CK-22222222' };
+const statusOf = (page, pan) => page.textContent(`${pan} > [role="status"]`);
+
+test('friends: send a request by code and cancel it', async () => {
+  const { fake, ctx, page, errors } = await profilePage();
+  await page.click('#tabAmigos');
+  await page.fill('#frCode', 'ck 8765 4321');
+  await page.click('#frAdd button[type="submit"]');
+  await page.waitForSelector('#frOut li');
+  assert.equal(rpcBodies(fake, 'send_friend_request').at(-1).p_code, 'CK-87654321');
+  assert.match(await page.textContent('#frOut'), /Esperando a CK-87654321/);
+  assert.equal(await page.inputValue('#frCode'), '', 'el campo se vacía');
+  await page.click('#frOut [data-cancel]');
+  await page.waitForFunction(() => !document.querySelector('#frOut li'));
+  assert.deepEqual(rpcBodies(fake, 'cancel_friend_request').at(-1), { p_id: 900 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('friends: a code that is not a code, or nobody has, says what went wrong', async () => {
+  const { fake, ctx, page, errors } = await profilePage();
+  await page.click('#tabAmigos');
+  await page.fill('#frCode', 'CK-123');
+  await page.click('#frAdd button[type="submit"]');
+  assert.match(await statusOf(page, '#panAmigos'), /CK- y 8 cifras/);
+  assert.equal(rpcBodies(fake, 'send_friend_request').length, 0, 'lo que no es un código no gasta intentos');
+  assert.equal(await page.getAttribute('#frCode', 'aria-invalid'), 'true');
+  await page.fill('#frCode', 'CK-00000000');
+  await page.click('#frAdd button[type="submit"]');
+  await page.waitForFunction(() => /No hay nadie con ese código/.test(document.querySelector('#panAmigos > [role="status"]').textContent));
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('friends: accept an incoming request; the badge counts it until then', async () => {
+  const { fake, ctx, page, errors } = await profilePage({ setup: a => { a.friends.incoming = [{ id: 31, user: 'u2', name: 'Leo', avatar: {}, code: 'CK-22222222' }]; } });
+  await page.waitForSelector('#userBadge:not([hidden])');
+  assert.equal(await page.textContent('#userBadge'), '1');
+  assert.match(await page.getAttribute('#userBtn', 'aria-label'), /1 aviso$/);
+  assert.equal(await page.locator('#userBtn svg[viewBox="0 0 100 100"]').count(), 1, 'el avatar sigue arriba junto al aviso');
+  await page.click('#tabAmigos');
+  assert.match(await page.textContent('#frIn'), /Leo/);
+  await page.click('#frIn [data-accept]');
+  await page.waitForSelector('#frList [data-friend="u2"]');
+  assert.deepEqual(rpcBodies(fake, 'answer_friend_request').at(-1), { p_id: 31, p_accept: true });
+  assert.equal(await page.isHidden('#userBadge'), true);
+  assert.doesNotMatch(await page.getAttribute('#userBtn', 'aria-label'), /aviso/);
+  assert.equal(await page.isHidden('#frInBox'), true, 'sin solicitudes no se enseña el apartado');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('friends: unread recommendations show on the friend and in the badge', async () => {
+  const { ctx, page, errors } = await profilePage({ setup: a => { a.friends.friends = [{ ...LEO, unread: 2 }]; } });
+  await page.waitForSelector('#userBadge:not([hidden])');
+  assert.equal(await page.textContent('#userBadge'), '2');
+  await page.click('#tabAmigos');
+  assert.match(await page.textContent('#frList [data-friend="u2"]'), /2 nuevas/);
+  assert.equal(await page.isHidden('#frEmpty'), true);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('friends: with no friends there is an invitation; unblock from the blocked list', async () => {
+  const { fake, ctx, page, errors } = await profilePage({ setup: a => { a.friends.blocked = [{ id: 'u9', name: null, avatar: {} }]; } });
+  await page.click('#tabAmigos');
+  assert.match(await page.textContent('#frEmpty'), /Todavía no tienes amigos/);
+  await page.click('#frBlockedBox summary');
+  assert.match(await page.textContent('#frBlocked'), /Jugador/);
+  await page.click('#frBlocked [data-unblock]');
+  await page.waitForFunction(() => !document.querySelector('#frBlocked li'));
+  assert.deepEqual(rpcBodies(fake, 'unblock_user').at(-1), { p_user: 'u9' });
   assert.deepEqual(errors, []);
   await ctx.close();
 });

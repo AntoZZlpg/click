@@ -3,6 +3,7 @@
 // La biblioteca de Supabase (≈220 kB) solo se carga si abres la ventana o ya tenías sesión.
 import { createSync, supabaseApi } from './account.js';
 import { profileApi } from './profile.js';
+import { friendsApi } from './friends.js';
 import { createCaptcha } from './turnstile.js';
 
 const LIB = 'vendor/supabase-2.120.0.js';
@@ -33,7 +34,7 @@ const AUTH_ERRORS = [
 ];
 const explain = (err, fallback) => AUTH_ERRORS.find(([re]) => re.test(`${err?.message ?? ''} ${err?.code ?? ''} ${err?.status ?? ''}`))?.[1] ?? fallback;
 
-export function initAccount({ url, key, captchaKey = '', store, sound, wallet, catalog, onSynced = () => {}, open: openDlg, close: closeDlg }) {
+export function initAccount({ url, key, captchaKey = '', store, sound, wallet, catalog, openGame = () => {}, onSynced = () => {}, open: openDlg, close: closeDlg }) {
   const dlg = $('acctDlg');
   const btn = $('userBtn');
   const forms = { email: $('acctEmail'), code: $('acctCode'), mfa: $('acctMfa'), in: $('acctIn') };
@@ -46,11 +47,14 @@ export function initAccount({ url, key, captchaKey = '', store, sound, wallet, c
   let enrolling = null;   // factor que se está activando
   const captcha = createCaptcha({ siteKey: url ? captchaKey : '', el: $('acctCaptcha') });
   let profileUi = null;   // pestañas Perfil, Avatar y Tienda (profile-ui.js, se carga al entrar)
-  const guestFace = btn.innerHTML;
+  let friendsUi = null;   // pestaña Amigos (friends-ui.js, se carga al entrar)
+  const guestFace = btn.querySelector('svg').outerHTML;
+  let who = '';           // correo de la cuenta, para la etiqueta del botón
+  let alerts = 0;         // solicitudes y recomendaciones sin ver
 
   // Pestañas de la cuenta. Viven aquí y no en profile-ui.js: «Seguridad» (cerrar sesión,
   // borrar la cuenta) tiene que funcionar aunque no se pueda cargar lo demás.
-  const TABS = ['Perfil', 'Avatar', 'Tienda', 'Seguridad'];
+  const TABS = ['Perfil', 'Amigos', 'Avatar', 'Tienda', 'Seguridad'];
   const tabWatchers = new Set();
   const tabs = {
     select(name, focus = false) {
@@ -75,8 +79,15 @@ export function initAccount({ url, key, captchaKey = '', store, sound, wallet, c
       sound.play('tick');
     });
   });
-  // El avatar de la cuenta en el botón de arriba (o el de invitado)
-  const setFace = svg => { btn.innerHTML = svg ?? guestFace; };
+  // El avatar de la cuenta en el botón de arriba (o el de invitado); el aviso rojo se queda
+  const setFace = svg => { btn.querySelector('svg').outerHTML = svg ?? guestFace; };
+  const label = () => btn.setAttribute('aria-label', `Tu cuenta: ${who}${alerts ? `, ${alerts} ${alerts === 1 ? 'aviso' : 'avisos'}` : ''}`);
+  function setBadge(n) {
+    alerts = n;
+    $('userBadge').hidden = !n;
+    $('userBadge').textContent = n ? String(n) : '';
+    if (sync) label();
+  }
 
   const say = (box, text = '', error = false) => {
     const el = box.querySelector(':scope > [role="status"]');
@@ -148,7 +159,8 @@ export function initAccount({ url, key, captchaKey = '', store, sound, wallet, c
     if (sync) return;
     pendingMfa = false;
     btn.classList.add('is-in');
-    btn.setAttribute('aria-label', `Tu cuenta: ${user.email}`);
+    who = user.email;
+    label();
     $('acctWho').textContent = user.email;
     show('in');
     sync = createSync({ store, api: supabaseApi(client, user.id) });
@@ -175,11 +187,22 @@ export function initAccount({ url, key, captchaKey = '', store, sound, wallet, c
       console.warn('No se pudo cargar el perfil', err);
       msg('in', 'No se pudo cargar tu perfil ahora. Prueba a recargar la página.', true);
     }
+    try {
+      const { initFriends } = await import('./friends-ui.js');
+      if (!sync) return;
+      friendsUi ??= initFriends({ api: friendsApi(client), catalog, store, sound, tabs, openGame, onBadge: setBadge, openDlg, closeDlg });
+      await friendsUi.load();
+    } catch (err) {
+      console.warn('No se pudieron cargar los amigos', err);
+    }
   }
   function signedOut() {
     sync?.stop(); sync = null;
     wallet.signOut();
     profileUi?.reset();
+    friendsUi?.reset();
+    setBadge(0);
+    who = '';
     setFace(null);
     tabs.select('Perfil');
     pendingMfa = false;
@@ -221,6 +244,7 @@ export function initAccount({ url, key, captchaKey = '', store, sound, wallet, c
     sound.play('open');
     if (!sync) show(pendingMfa ? 'mfa' : forms.code.hidden ? 'email' : 'code');
     if (!sync && !pendingMfa) captcha.warm();
+    if (sync) friendsUi?.refresh();
     if (url) getClient().catch(() => msg('email', explain({ message: 'network' }), true));
     else msg('email', 'Las cuentas no están disponibles en esta copia de la web.', true);
   });
