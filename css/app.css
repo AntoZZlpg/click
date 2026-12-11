@@ -694,7 +694,8 @@ dialog { color: var(--ink); }
 
 /* Ventana de un amigo */
 .friend[open] { display: flex; flex-direction: column; }
-.friend .compare__body { flex: 1 1 auto; min-height: 0; display: grid; gap: 18px; align-content: start; }
+.friend .compare__body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 18px; }
+.friend .compare__body > * { flex: none; } /* que la tarjeta con el fondo no se aplaste */
 .friend h3 { margin: 0 0 8px; font-size: var(--fs-md, 1rem); font-weight: 800; }
 .fr__card { padding-bottom: 12px; }
 .fr__code { display: block; font-size: var(--fs-sm); font-weight: 700; color: var(--ink-2); letter-spacing: 0.06em; font-variant-numeric: tabular-nums; }
@@ -724,6 +725,7 @@ dialog { color: var(--ink); }
 /* Recomendar un juego desde su ficha */
 .act--rec { grid-column: 1 / -1; }
 .rec { width: min(460px, 94vw); }
+.rec .compare__head h2 { font-size: var(--fs-lg); line-height: 1.25; overflow-wrap: anywhere; }
 .rec[open] { display: flex; flex-direction: column; }
 .rec .compare__body { flex: 1 1 auto; min-height: 0; display: grid; gap: 12px; align-content: start; }
 .rec .fr__row:disabled { opacity: 1; cursor: default; }
