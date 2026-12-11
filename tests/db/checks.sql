@@ -169,6 +169,122 @@ select pg_temp.ok((select (claim_guest_coins(50)->>'claimed')::int = 0), 'y solo
 reset role;
 select pg_temp.ok((select coins = 60 from profiles where id = '00000000-0000-0000-0000-00000000000a'), 'B no cambia las monedas de A');
 
+-- ---------- Amigos, bloqueos y recomendaciones ----------
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000000c', 'c@ejemplo.test');
+update profiles set friend_code = 'CK-11111111' where id = '00000000-0000-0000-0000-00000000000a';
+update profiles set friend_code = 'CK-22222222' where id = '00000000-0000-0000-0000-00000000000b';
+update profiles set friend_code = 'CK-33333333' where id = '00000000-0000-0000-0000-00000000000c';
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select update_profile('Beto', '{}', 'b-cielo', '{}');
+select pg_temp.fails($q$insert into friendships values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000b')$q$, '42501', 'nadie se hace amigo a mano');
+select pg_temp.fails($q$insert into friend_requests (from_id, to_id) values (auth.uid(), '00000000-0000-0000-0000-00000000000a')$q$, '42501', 'las solicitudes solo por la función');
+select pg_temp.fails($q$insert into messages (from_id, to_id, kind, game_id) values (auth.uid(), '00000000-0000-0000-0000-00000000000a', 'game', 119388)$q$, '42501', 'los mensajes solo por la función');
+select pg_temp.fails($q$insert into blocks values (auth.uid(), '00000000-0000-0000-0000-00000000000a')$q$, '42501', 'los bloqueos solo por la función');
+select pg_temp.fails('select * from messages', '42501', 'nadie lee los mensajes directamente');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select pg_temp.ok((select send_friend_request('CK-11111111')->>'error' = 'sin_nombre'), 'sin nombre no se piden amistades');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.ok((select send_friend_request(' ck 2222 2222 ')->>'status' = 'sent'), 'el código se entiende con espacios y en minúsculas');
+select pg_temp.ok((select send_friend_request('22222222')->>'error' = 'ya_enviada'), 'no se pide dos veces');
+select pg_temp.ok((select send_friend_request('CK-11111111')->>'error' = 'eres_tu'), 'no te pides amistad a ti mismo');
+select pg_temp.ok((select send_friend_request('CK-99999999')->>'error' = 'codigo'), 'un código que no existe');
+select pg_temp.ok((select my_friends()->'outgoing'->0 = jsonb_build_object('id', (my_friends()->'outgoing'->0->'id'), 'code', 'CK-22222222')), 'las enviadas solo enseñan el código, no el nombre');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select pg_temp.ok((select jsonb_array_length(my_friends()->'incoming') = 1 and my_friends()->'incoming'->0->>'name' = 'Ana'), 'B ve la solicitud de A con su nombre');
+select pg_temp.fails($q$select friend_profile('00000000-0000-0000-0000-00000000000a')$q$, 'no_amigo', 'con la solicitud pendiente aún no se ven las listas');
+select pg_temp.ok((select send_friend_request('CK-11111111')->>'status' = 'friends'), 'si los dos se lo piden, son amigos');
+reset role;
+select pg_temp.ok((select count(*) = 1 from friendships) and (select count(*) = 0 from friend_requests), 'una sola amistad y ninguna solicitud');
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.ok((select send_friend_request('CK-22222222')->>'error' = 'ya_amigos'), 'ya sois amigos');
+select pg_temp.ok((select r->>'name' = 'Beto' and r->>'code' = 'CK-22222222' and jsonb_typeof(r->'lists'->'fav') = 'array' and not r ? 'coins' and not r ? 'email'
+  from friend_profile('00000000-0000-0000-0000-00000000000b') r), 'un amigo ve el perfil y las listas, sin monedas ni correo');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select pg_temp.ok((select friend_profile('00000000-0000-0000-0000-00000000000a')->'lists' = '{"fav":[119388],"own":[119388],"done":[119388]}'), 'B ve las tres listas de A');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select pg_temp.fails($q$select friend_profile('00000000-0000-0000-0000-00000000000a')$q$, 'no_amigo', 'quien no es amigo no ve el perfil');
+select pg_temp.fails($q$select recommend_game('00000000-0000-0000-0000-00000000000a', 119388)$q$, 'no_amigo', 'quien no es amigo no recomienda');
+select pg_temp.fails($q$select conversation('00000000-0000-0000-0000-00000000000a')$q$, 'no_amigo', 'quien no es amigo no ve la conversación');
+-- Recomendar
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select recommend_game('00000000-0000-0000-0000-00000000000b', 119388);
+select pg_temp.fails($q$select recommend_game('00000000-0000-0000-0000-00000000000b', 300000)$q$, 'juego', 'no se recomiendan ediciones especiales');
+select pg_temp.fails($q$select recommend_game('00000000-0000-0000-0000-00000000000b', 424242)$q$, 'juego', 'ni juegos que no existen');
+select pg_temp.ok((select jsonb_array_length(conversation('00000000-0000-0000-0000-00000000000b')) = 1), 'quien recomienda también lo ve');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select pg_temp.ok((select (my_friends()->'friends'->0->>'unread')::int = 1 and my_friends()->'friends'->0->>'name' = 'Ana'), 'B tiene una recomendación sin leer de Ana');
+select pg_temp.ok((select c->0->>'mine' = 'false' and c->0->>'game_id' = '119388' and c->0->>'kind' = 'game'
+  from conversation('00000000-0000-0000-0000-00000000000a') c), 'B ve la tarjeta del juego');
+select pg_temp.ok((select (my_friends()->'friends'->0->>'unread')::int = 0), 'al verla deja de estar sin leer');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+do $$ begin for i in 1..19 loop perform recommend_game('00000000-0000-0000-0000-00000000000b', 191692); end loop; end $$;
+select pg_temp.fails($q$select recommend_game('00000000-0000-0000-0000-00000000000b', 191692)$q$, 'muchos_mensajes', 'como mucho 20 recomendaciones por minuto');
+reset role;
+update messages set created_at = now() - interval '13 months' where game_id = 191692;
+set role authenticated;
+select recommend_game('00000000-0000-0000-0000-00000000000b', 191692);
+reset role;
+select pg_temp.ok((select count(*) = 2 from messages), 'las de hace más de 12 meses se borran');
+set role authenticated;
+-- Quitar y volver a ser amigos
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select remove_friend('00000000-0000-0000-0000-00000000000b');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select pg_temp.fails($q$select conversation('00000000-0000-0000-0000-00000000000a')$q$, 'no_amigo', 'al quitar al amigo deja de verse la conversación');
+select pg_temp.ok((select jsonb_array_length(my_friends()->'friends') = 0), 'y deja de salir en amigos');
+select send_friend_request('CK-11111111');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select answer_friend_request((my_friends()->'incoming'->0->>'id')::bigint, true);
+select pg_temp.ok((select jsonb_array_length(my_friends()->'friends') = 1 and jsonb_array_length(my_friends()->'incoming') = 0), 'A acepta la solicitud');
+select pg_temp.ok((select jsonb_array_length(conversation('00000000-0000-0000-0000-00000000000b')) = 2), 'al volver a ser amigos vuelve la conversación');
+select pg_temp.fails('select answer_friend_request(424242, true)', 'no_existe', 'no se contesta una solicitud que no existe');
+-- Bloquear
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select block_user('00000000-0000-0000-0000-00000000000a');
+select pg_temp.fails($q$select block_user(auth.uid())$q$, 'eres_tu', 'no te bloqueas a ti mismo');
+select pg_temp.ok((select jsonb_array_length(my_friends()->'friends') = 0 and my_friends()->'blocked'->0->>'name' = 'Ana'), 'bloquear quita la amistad y la apunta en bloqueados');
+select pg_temp.ok((select send_friend_request('CK-11111111')->>'error' = 'bloqueado'), 'quien bloquea tiene que desbloquear antes');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.ok((select send_friend_request('CK-22222222')->>'error' = 'codigo'), 'a quien está bloqueado no se le dice que lo está');
+select pg_temp.fails($q$select friend_profile('00000000-0000-0000-0000-00000000000b')$q$, 'no_amigo', 'bloqueado no ve el perfil');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select unblock_user('00000000-0000-0000-0000-00000000000a');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.ok((select send_friend_request('CK-22222222')->>'status' = 'sent'), 'tras desbloquear se puede pedir otra vez');
+select cancel_friend_request((my_friends()->'outgoing'->0->>'id')::bigint);
+select pg_temp.ok((select jsonb_array_length(my_friends()->'outgoing') = 0), 'se puede cancelar una solicitud enviada');
+-- Probar códigos al azar: 10 intentos por hora, aunque fallen
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select update_profile('Cata', '{}', 'b-cielo', '{}');
+select pg_temp.ok((select send_friend_request('CK-0000000' || i)->>'error' = 'codigo'), 'código malo ' || i) from generate_series(0, 8) i;
+select pg_temp.ok((select send_friend_request('CK-11111111')->>'error' = 'intentos'), 'el intento 11 de la hora no vale aunque el código sea bueno');
+-- Con la verificación en dos pasos activada hace falta aal2
+reset role;
+insert into auth.mfa_factors values ('00000000-0000-0000-0000-0000000000f2', '00000000-0000-0000-0000-00000000000c', 'verified');
+set role authenticated;
+set request.jwt.claims = '{"aal":"aal1"}';
+select pg_temp.fails('select my_friends()', 'aal2', 'con aal1 no se ven los amigos');
+select pg_temp.fails($q$select send_friend_request('CK-11111111')$q$, 'aal2', 'con aal1 no se piden amistades');
+select pg_temp.fails($q$select recommend_game('00000000-0000-0000-0000-00000000000a', 119388)$q$, 'aal2', 'con aal1 no se recomienda');
+set request.jwt.claims = '';
+reset role;
+delete from auth.mfa_factors;
+-- Borrar una cuenta borra sus amistades, intentos y mensajes
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select send_friend_request('CK-11111111');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select answer_friend_request((my_friends()->'incoming'->0->>'id')::bigint, true);
+reset role;
+delete from auth.users where id = '00000000-0000-0000-0000-00000000000c';
+select pg_temp.ok((select count(*) = 0 from friend_code_tries where user_id = '00000000-0000-0000-0000-00000000000c'), 'al borrar la cuenta se borran sus intentos');
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.ok((select send_friend_request('CK-33333333')->>'error' = 'codigo'), 'una cuenta borrada ya no tiene código');
+reset role;
+
 -- Búsqueda: sin tildes, con palabras sueltas y con alguna errata
 select pg_temp.ok((select title from search_games('pokemon') limit 1) = 'Pokémon Scarlet', 'pokemon encuentra Pokémon');
 select pg_temp.ok((select title from search_games('zelda tears') limit 1) = 'The Legend of Zelda: Tears of the Kingdom', 'varias palabras');
@@ -190,6 +306,7 @@ set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
 select public.delete_my_account();
 reset role;
 select pg_temp.ok((select count(*) = 1 from auth.users), 'B borró su cuenta y la de A sigue');
+select pg_temp.ok((select count(*) = 0 from friendships) and (select count(*) = 0 from messages), 'y con ella sus amistades y sus mensajes');
 -- Borrar la cuenta borra sus datos
 delete from auth.users where id = '00000000-0000-0000-0000-00000000000a';
 select pg_temp.ok((select count(*) = 0 from user_games), 'al borrar la cuenta se borra su lista');
