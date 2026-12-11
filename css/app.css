@@ -231,31 +231,36 @@ kbd { font-family: inherit; }
 .tile:focus-visible { outline: none; }
 .tile__frame {
   /* Es un <span>: sin «block», Firefox no lo inclina y encoge el anillo a una tira. */
+  /* Sin «preserve-3d»: lo de dentro es plano, así que se ve igual al inclinarse, y con él
+     cada caja era una capa aparte de la tarjeta gráfica (48 a la vez) y el scroll se arrastraba. */
   display: block; position: relative; border-radius: var(--r-tile);
-  transform-style: preserve-3d;
   transition: transform 520ms var(--ease-out);
-  will-change: transform;
 }
 .tile__frame.is-tilting { transition: transform 120ms ease-out; }
 .tile__frame.is-tilting .cover__glare { opacity: 1; }
 .tile__frame.is-tilting .cover { box-shadow: 0 26px 40px -18px rgba(20, 20, 30, 0.55); }
 .tile:active .tile__frame { transform: scale(0.97); transition-duration: 100ms; }
-.tile__frame::after {
-  /* El anillo de selección, como en el menú de una consola */
+.tile__frame::before, .tile__frame::after {
+  /* El anillo de selección, como en el menú de una consola: el azul (::after) late
+     dejando ver el claro de debajo (::before). Solo cambia la opacidad, así no se repinta. */
   content: ""; position: absolute; inset: -6px;
   border-radius: calc(var(--r-tile) + 6px);
-  box-shadow: 0 0 0 4px var(--blue);
   opacity: 0; transform: scale(0.97);
   transition: opacity 120ms ease, transform 260ms var(--ease-spring);
   pointer-events: none;
 }
+.tile__frame::before { box-shadow: 0 0 0 4px #7FE6F5; }
+.tile__frame::after { box-shadow: 0 0 0 4px var(--blue); }
+.tile:focus-visible .tile__frame::before, .tile.is-picked .tile__frame::before { opacity: 1; transform: none; }
 .tile:focus-visible .tile__frame::after, .tile.is-picked .tile__frame::after {
   opacity: 1; transform: none;
-  animation: ring 1.1s ease-in-out infinite;
+  animation: ringBeat 1.1s ease-in-out infinite;
 }
 @media (hover: hover) and (pointer: fine) {
-  .tile:hover .tile__frame::after { opacity: 1; transform: none; animation: ring 1.1s ease-in-out infinite; }
+  .tile:hover .tile__frame::before { opacity: 1; transform: none; }
+  .tile:hover .tile__frame::after { opacity: 1; transform: none; animation: ringBeat 1.1s ease-in-out infinite; }
 }
+@keyframes ringBeat { 50% { opacity: 0; } }
 @keyframes ring {
   0%, 100% { box-shadow: 0 0 0 4px var(--blue); }
   50% { box-shadow: 0 0 0 4px #7FE6F5; }
@@ -586,8 +591,6 @@ dialog { color: var(--ink); }
 .hand.is-visible { opacity: 1; }
 .hand[popover] { inset: auto; left: 0; top: 0; width: auto; height: auto; margin: 0; padding: 0; border: 0; background: transparent; overflow: visible; color: inherit; }
 .hand.is-hover svg { transform: scale(1.1); }
-.hand.is-rumble svg { animation: rumble 150ms linear; }
-@keyframes rumble { 25% { translate: -1.5px 0.5px; } 50% { translate: 1.5px -0.5px; } 75% { translate: -1px 0; } }
 .hand.is-down svg { transform: scale(0.88); transition-duration: 80ms; }
 html.has-hand, html.has-hand * { cursor: none !important; }
 
@@ -651,11 +654,15 @@ body::before {
   .logo:hover .mark i:last-child { transform: translateX(3px) rotate(10deg); }
 }
 /* La luz del botón HOME respira */
-.rbtn--home { animation: homeGlow 2.8s ease-in-out infinite; }
-@keyframes homeGlow {
-  0%, 100% { box-shadow: 0 0 0 3px #2D2D30, 0 0 0 3px rgba(0, 195, 227, 0), inset 0 -2px 0 rgba(0, 0, 0, 0.45); }
-  50% { box-shadow: 0 0 0 3px #2D2D30, 0 0 0 7px rgba(0, 195, 227, 0.45), inset 0 -2px 0 rgba(0, 0, 0, 0.45); }
+/* (Un anillo aparte que solo cambia de opacidad: animar la sombra repintaba en cada fotograma.) */
+.rbtn--home { position: relative; }
+.rbtn--home::after {
+  content: ""; position: absolute; inset: -3px; border-radius: 50%; pointer-events: none;
+  box-shadow: 0 0 0 4px rgba(0, 195, 227, 0.45);
+  opacity: 0;
+  animation: homeGlow 2.8s ease-in-out infinite;
 }
+@keyframes homeGlow { 50% { opacity: 1; } }
 /* Casillas que esperan a entrar en pantalla */
 .tile.is-waiting { opacity: 0; }
 html[data-motion="reduced"] .tile.is-waiting { opacity: 1; }
@@ -731,21 +738,22 @@ body[data-view="home"]::before { display: none; } /* el inicio de la consola es 
 .htile .gcase { width: 100%; height: 100%; }
 .htile .cover__glare { display: none; }
 /* El marco de selección: azul que late, con un hueco del color del fondo */
-.htile::after, .app-btn::after {
+/* Dos capas: el anillo azul fijo (::before) y, encima, el claro con su brillo (::after),
+   que late cambiando solo de opacidad, para que lo mueva la tarjeta gráfica. */
+.htile::before, .htile::after, .app-btn::before, .app-btn::after {
   content: ""; position: absolute; inset: -9px; border-radius: 12px;
-  box-shadow: inset 0 0 0 4px var(--blue), 0 0 0 0 transparent;
   opacity: 0; transform: scale(0.96);
   transition: opacity 120ms ease, transform 220ms var(--ease-spring);
   pointer-events: none;
 }
+.htile::before, .app-btn::before { box-shadow: inset 0 0 0 4px var(--blue); }
+.htile::after, .app-btn::after { box-shadow: inset 0 0 0 4px #7FE6F5, 0 0 14px 2px rgba(0, 195, 227, 0.35); }
+.htile.is-sel::before, .app-btn:focus-visible::before, .app-btn:focus::before { opacity: 1; transform: none; }
 .htile.is-sel::after, .app-btn:focus-visible::after, .app-btn:focus::after {
-  opacity: 1; transform: none;
+  transform: none;
   animation: selPulse 1.2s ease-in-out infinite;
 }
-@keyframes selPulse {
-  0%, 100% { box-shadow: inset 0 0 0 4px var(--blue), 0 0 0 0 rgba(0, 195, 227, 0); }
-  50% { box-shadow: inset 0 0 0 4px #7FE6F5, 0 0 14px 2px rgba(0, 195, 227, 0.35); }
-}
+@keyframes selPulse { 50% { opacity: 1; } }
 .htile--all { background: var(--tile); color: var(--ink-2); box-shadow: var(--shadow-tile); }
 .htile--all svg { width: 34%; height: 34%; margin-top: -10%; }
 .htile__all { position: absolute; left: 0; right: 0; bottom: 14%; text-align: center; font-weight: 800; font-size: var(--fs-sm); color: var(--ink); }
@@ -764,7 +772,7 @@ body[data-view="home"]::before { display: none; } /* el inicio de la consola es 
 }
 .app-btn svg { width: 30px; height: 30px; }
 .app-btn:focus-visible { outline: none; }
-.app-btn::after { inset: -8px; border-radius: 50%; }
+.app-btn::before, .app-btn::after { inset: -8px; border-radius: 50%; }
 .app-btn__label {
   position: absolute; top: calc(100% + 14px); left: 50%;
   width: max-content; transform: translateX(-50%) translateY(-4px);
@@ -815,11 +823,13 @@ body[data-view="home"]::before { display: none; } /* el inicio de la consola es 
   position: absolute; left: var(--x); top: 0;
   width: var(--s); height: var(--s);
   color: var(--c); opacity: 0.17;
-  animation: skyRise var(--d) linear var(--delay) infinite;
-  will-change: transform;
+  /* Subida (transform) y balanceo (translate) en el mismo elemento HTML: así los mueve
+     la tarjeta gráfica. Animado dentro del <svg>, el navegador recalculaba la página en cada fotograma. */
+  animation: skyRise var(--d) linear var(--delay) infinite, skySway var(--sway) ease-in-out infinite alternate;
+  will-change: transform, translate;
 }
 [data-theme="dark"] .sky__it { opacity: 0.13; }
-.sky__it svg { width: 100%; height: 100%; animation: skySway var(--sway) ease-in-out infinite alternate; }
+.sky__it svg { width: 100%; height: 100%; }
 .sky__it.is-pop { opacity: 0.9; }
 @keyframes skyRise {
   from { transform: translateY(105vh) rotate(0deg); }

@@ -88,24 +88,36 @@ export function enterTiles(tiles, { delay = 0, step = 14, max = 18, fast = false
 }
 
 // ---------- Inclinación 3D de las tarjetas siguiendo el ratón ----------
+// El ratón puede avisar cientos de veces por segundo (los de juego, hasta 1000): se guarda
+// solo la última posición y se aplica una vez por fotograma.
 export function initTilt(grid) {
   if (!matchMedia('(hover: hover) and (pointer: fine)').matches) return;
-  let current = null;
+  let current = null, glare = null, last = null, raf = 0;
   const reset = frame => { if (!frame) return; frame.classList.remove('is-tilting'); frame.style.transform = ''; };
-  grid.addEventListener('pointermove', e => {
-    const tile = e.target.closest('.tile');
-    const frame = tile?.querySelector('.tile__frame');
-    if (frame !== current) { reset(current); current = frame; }
+  function apply() {
+    raf = 0;
+    const e = last;
+    const tile = e.target.closest?.('.tile');
+    const frame = tile && grid.contains(tile) ? tile.querySelector('.tile__frame') : null;
+    if (frame !== current) { reset(current); current = frame; glare = frame?.querySelector('.cover__glare') ?? null; }
     if (!frame || !motionOn()) return;
     const r = frame.getBoundingClientRect();
     const px = (e.clientX - r.left) / r.width;
     const py = (e.clientY - r.top) / r.height;
     frame.classList.add('is-tilting');
     frame.style.transform = `perspective(700px) rotateX(${(0.5 - py) * 16}deg) rotateY(${(px - 0.5) * 16}deg) translateY(-6px) scale(1.04)`;
-    frame.style.setProperty('--mx', `${px * 100}%`);
-    frame.style.setProperty('--my', `${py * 100}%`);
+    // El brillo solo lo usa su capa: cambiarlo en la casilla entera recalculaba toda la caja.
+    glare?.style.setProperty('--mx', `${px * 100}%`);
+    glare?.style.setProperty('--my', `${py * 100}%`);
+  }
+  grid.addEventListener('pointermove', e => {
+    last = e;
+    if (!raf) raf = requestAnimationFrame(apply);
+  }, { passive: true });
+  grid.addEventListener('pointerleave', () => {
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    reset(current); current = null; glare = null;
   });
-  grid.addEventListener('pointerleave', () => { reset(current); current = null; });
 }
 
 // ---------- Indicadores deslizantes ----------
