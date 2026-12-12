@@ -209,7 +209,7 @@ select pg_temp.fails($q$select recommend_game('00000000-0000-0000-0000-000000000
 select pg_temp.fails($q$select conversation('00000000-0000-0000-0000-00000000000a')$q$, 'no_amigo', 'quien no es amigo no ve la conversación');
 -- Recomendar
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
-select recommend_game('00000000-0000-0000-0000-00000000000b', 119388);
+select pg_temp.ok((select r->>'kind' = 'game' and r->>'game_id' = '119388' and r->>'mine' = 'true' from recommend_game('00000000-0000-0000-0000-00000000000b', 119388) r), 'recomendar devuelve la tarjeta');
 select pg_temp.fails($q$select recommend_game('00000000-0000-0000-0000-00000000000b', 300000)$q$, 'juego', 'no se recomiendan ediciones especiales');
 select pg_temp.fails($q$select recommend_game('00000000-0000-0000-0000-00000000000b', 424242)$q$, 'juego', 'ni juegos que no existen');
 select pg_temp.ok((select jsonb_array_length(conversation('00000000-0000-0000-0000-00000000000b')) = 1), 'quien recomienda también lo ve');

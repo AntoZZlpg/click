@@ -27,6 +27,7 @@ export const PROFILE_ERRORS = {
   no_existe: 'Eso ya no está en la tienda.',
   aal2: 'Para esto tienes que haber entrado con el código de la app. Cierra sesión y vuelve a entrar.',
   sin_sesion: 'Tu sesión ha caducado. Vuelve a entrar.',
+  suspendido: 'Tu cuenta está suspendida: mientras tanto no puedes cambiar tu nombre.',
 };
 export const explainProfile = err => PROFILE_ERRORS[err?.message]
   ?? (/fetch|network|load/i.test(err?.message ?? '') ? 'No hay conexión. Prueba de nuevo en un momento.' : 'No se pudo hacer ahora. Prueba de nuevo en un momento.');

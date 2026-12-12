@@ -3,6 +3,7 @@
 import { avatarSvg, bannerSvg } from './avatar.js';
 import { esc, caseHTML, coverHTML } from './cover.js';
 import { cleanCode, compareLists, explainFriend, nameOf } from './friends.js';
+import { initChat } from './chat-ui.js';
 
 const $ = id => document.getElementById(id);
 const EMPTY = () => ({ friends: [], incoming: [], outgoing: [], blocked: [] });
@@ -11,10 +12,10 @@ const CHUNK = 100; // ids por petición al catálogo, para que la dirección no 
 const NOT_A_CODE = 'Un código de amigo es CK- y 8 cifras, por ejemplo CK-12345678.';
 
 /**
- * api: friendsApi() · tabs: { select, onShow } (de account-ui) · openGame(id): abre la ficha
- * onBadge(n): avisos sin ver (solicitudes y recomendaciones nuevas) para el botón de arriba
+ * api: friendsApi() · chat: chatApi() · me(): my_profile · tabs: { select, onShow } (de account-ui)
+ * openGame(id): abre la ficha · onBadge(n): avisos sin ver (solicitudes y mensajes nuevos) para el botón de arriba
  */
-export function initFriends({ api, catalog, store, sound, tabs, openGame, onBadge, openDlg, closeDlg, onAddFriends = () => {}, every = 120000 }) {
+export function initFriends({ api, chat, me, catalog, store, sound, tabs, openGame, onBadge, openDlg, closeDlg, onAddFriends = () => {}, onReport = null, every = 120000 }) {
   let data = EMPTY();
   let alive = false;   // hay sesión: lo que llegue después de cerrarla se tira
   let seq = 0;         // solo vale la última respuesta de my_friends
@@ -23,10 +24,10 @@ export function initFriends({ api, catalog, store, sound, tabs, openGame, onBadg
   const dlg = $('friendDlg');
   let current = null;  // id del amigo abierto
   let fp = null;       // su perfil y sus listas
-  let recs = [];       // recomendaciones entre los dos
   let list = 'fav';
   let mode = 'ver';
   const games = new Map(); // juegos del catálogo ya traídos, por id
+  let live = null;         // mensajes al momento (live.js)
 
   const face = p => `<span class="fr__face" aria-hidden="true">${avatarSvg(p?.avatar ?? {}, { size: 44 })}</span>`;
   const say = (text = '', error = false) => {
@@ -43,7 +44,7 @@ export function initFriends({ api, catalog, store, sound, tabs, openGame, onBadg
       <span class="fr__act"><button class="btn btn--sm" type="button" data-accept>Aceptar</button><button class="btn btn--quiet btn--sm" type="button" data-reject>Rechazar</button><button class="btn btn--quiet btn--sm" type="button" data-block>Bloquear</button></span></li>`).join('');
     $('frList').innerHTML = data.friends.map(f => `<li><button class="fr__row" type="button" data-friend="${esc(f.id)}">${face(f)}
       <span class="fr__who"><b>${esc(nameOf(f))}</b><span>${esc(f.code)}</span></span>
-      ${f.unread ? `<span class="fr__new">${f.unread} ${f.unread === 1 ? 'nueva' : 'nuevas'}</span>` : '<span></span>'}</button></li>`).join('');
+      ${f.unread ? `<span class="fr__new">${f.unread} sin leer</span>` : '<span></span>'}</button></li>`).join('');
     $('frEmpty').hidden = data.friends.length > 0;
     $('frOutBox').hidden = !data.outgoing.length;
     $('frOut').innerHTML = data.outgoing.map(r => `<li class="fr__item fr__item--plain" data-req="${r.id}">
@@ -210,34 +211,28 @@ export function initFriends({ api, catalog, store, sound, tabs, openGame, onBadg
       .map(([key, title, ids]) => `<section class="fr__group" data-group="${key}"><h4>${title} <span>(${shown(ids).length})</span></h4>${grid(ids)}</section>`).join('');
   }
 
-  function renderRecs() {
-    const items = recs.filter(m => m.kind === 'game' && games.has(String(m.game_id)));
-    $('frRecs').innerHTML = items.length
-      ? items.map(m => {
-        const g = games.get(String(m.game_id));
-        const when = new Date(m.at).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
-        return `<li><button class="fr__rec" type="button" data-open="${esc(g.id)}">${coverHTML(g, 'sm')}<span><b>${esc(g.title)}</b><span>${m.mine ? 'Se lo recomendaste' : 'Te lo recomienda'} · ${esc(when)}</span></span></button></li>`;
-      }).join('')
-      : '<li class="fr__none">Todavía no os habéis recomendado nada. Abre un juego y pulsa «Recomendar».</li>';
-  }
-
   function renderFriend() {
     const name = esc(nameOf(fp));
     $('friendTitle').textContent = nameOf(fp);
     $('friendBody').innerHTML = `
+      <div class="ptabs fr__tabs" role="tablist" aria-label="Con ${name}">
+        <button class="ptab" type="button" role="tab" id="frTabChat" aria-controls="frPanChat" aria-selected="true" data-ftab="Chat">Chat</button>
+        <button class="ptab" type="button" role="tab" id="frTabPerfil" aria-controls="frPanPerfil" aria-selected="false" tabindex="-1" data-ftab="Perfil">Perfil</button>
+      </div>
+      <div class="fr__pan chat" id="frPanChat" role="tabpanel" aria-labelledby="frTabChat"></div>
+      <div class="fr__pan fr__profile" id="frPanPerfil" role="tabpanel" aria-labelledby="frTabPerfil" hidden>
       <div class="prof__card fr__card">
         <div class="prof__banner" aria-hidden="true">${bannerSvg(fp.banner)}</div>
         <div class="prof__face" aria-hidden="true">${avatarSvg(fp.avatar ?? {}, { size: 96 })}</div>
         <p class="prof__shown">${name}<span class="fr__code">${esc(fp.code)}</span></p>
       </div>
-      ${fp.showcase?.length ? `<section class="fr__show"><h3>Sus 3 juegos</h3>${grid(fp.showcase)}</section>` : ''}
+      ${fp.showcase?.length ? '<section class="fr__show" id="frShow"></section>' : ''}
       <section class="fr__lists">
         <h3>Sus listas</h3>
         <div class="fr__chips" role="group" aria-label="Qué lista">${LISTS.map(([k, t]) => `<button class="chip" type="button" data-list="${k}" aria-pressed="false">${t} <span>${(fp.lists?.[k] ?? []).length}</span></button>`).join('')}</div>
         <div class="fr__chips" role="group" aria-label="Cómo verla"><button class="chip" type="button" data-mode="ver" aria-pressed="true">Sus juegos</button><button class="chip" type="button" data-mode="comparar" aria-pressed="false">Comparar con los míos</button></div>
         <div id="frShelf"></div>
       </section>
-      <section><h3>Recomendaciones</h3><ul class="fr__recs" id="frRecs"></ul></section>
       <div class="fr__danger">
         <details class="acct__danger" id="frRemoveBox"><summary>Quitar de amigos</summary>
           <p>Dejaréis de ver vuestras listas y recomendaciones. Podéis volver a ser amigos con el código.</p>
@@ -245,24 +240,43 @@ export function initFriends({ api, catalog, store, sound, tabs, openGame, onBadg
         <details class="acct__danger" id="frBlockBox"><summary>Bloquear</summary>
           <p>No podrá enviarte solicitudes ni ver tu perfil. Puedes desbloquearlo en «Bloqueados».</p>
           <button class="btn btn--danger" type="button" data-block-friend>Bloquear a ${name}</button></details>
+      </div>
       </div>`;
+    renderShow();
     renderShelf();
-    renderRecs();
+  }
+  function renderShow() {
+    if ($('frShow')) $('frShow').innerHTML = `<h3>Sus 3 juegos</h3>${grid(fp.showcase)}`;
+  }
+  function selectTab(which, focus = false) {
+    for (const t of ['Chat', 'Perfil']) {
+      const on = t === which;
+      $(`frTab${t}`).setAttribute('aria-selected', String(on));
+      $(`frTab${t}`).tabIndex = on ? 0 : -1;
+      $(`frPan${t}`).hidden = !on;
+    }
+    if (focus) $(`frTab${which}`).focus();
   }
 
+  const chatUi = initChat({ chat, friends: api, me, store, sound, need, gameOf: id => games.get(String(id)), onReport });
+
   async function openFriend(id) {
-    current = id; fp = null; recs = []; list = 'fav'; mode = 'ver';
+    current = id; fp = null; list = 'fav'; mode = 'ver';
+    chatUi.close();
     $('friendTitle').textContent = nameOf(data.friends.find(f => f.id === id));
     $('friendBody').innerHTML = '<p class="fr__loading" role="status">Cargando…</p>';
     if (!dlg.open) openDlg(dlg);
     sound.play('open');
     try {
-      const [p, c] = await Promise.all([api.profile(id), api.conversation(id)]);
+      const p = await api.profile(id);
       if (current !== id || !alive) return;
-      fp = p; recs = c ?? [];
-      await need([...(p.showcase ?? []), ...theirs(), ...recs.map(m => m.game_id)]);
-      if (current !== id || !alive) return;
+      fp = p;
       renderFriend();
+      chatUi.open({ id, name: p.name }, $('frPanChat')).then(() => { if (current === id) refresh(); }); // ya no están sin leer
+      await need([...(p.showcase ?? []), ...theirs()]);
+      if (current !== id || !alive) return;
+      renderShow();
+      renderShelf();
     } catch (err) {
       if (current !== id) return;
       $('friendBody').innerHTML = `<p class="fr__none" role="status">${esc(explainFriend(err))}</p>`;
@@ -273,14 +287,22 @@ export function initFriends({ api, catalog, store, sound, tabs, openGame, onBadg
     if (!dlg.open) return;
     closeDlg(dlg);
     current = null;
-    refresh(); // al ver sus recomendaciones dejan de estar sin leer
+    chatUi.close();
+    refresh();
   }
   dlg.addEventListener('cancel', e => { e.preventDefault(); closeFriend(); });
+  dlg.addEventListener('keydown', e => {
+    if (!e.target.matches?.('[data-ftab]') || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    selectTab(e.target.dataset.ftab === 'Chat' ? 'Perfil' : 'Chat', true);
+    sound.play('tick');
+  });
   dlg.addEventListener('click', async e => {
     if (e.target === dlg || e.target.closest('[data-close]')) return closeFriend();
     const b = e.target.closest('button');
     if (!b || !fp) return;
     if (b.dataset.open) return openGame(b.dataset.open);
+    if (b.dataset.ftab) { selectTab(b.dataset.ftab); sound.play('tick'); return; }
     if (b.dataset.list || b.dataset.mode) {
       list = b.dataset.list ?? list;
       mode = b.dataset.mode ?? mode;
@@ -306,8 +328,15 @@ export function initFriends({ api, catalog, store, sound, tabs, openGame, onBadg
   });
 
   return {
-    load() {
+    /** Empieza con la sesión. l: mensajes al momento (realtimeLive o uno de prueba). */
+    load(l = null) {
       alive = true;
+      live?.stop();
+      live = l;
+      live?.start({
+        onInsert: row => { if (!chatUi.incoming(row)) refresh(); },
+        onUpdate: row => chatUi.changed(row),
+      });
       clearInterval(timer);
       timer = setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, every);
       return refresh();
@@ -317,10 +346,13 @@ export function initFriends({ api, catalog, store, sound, tabs, openGame, onBadg
       alive = false;
       seq++;
       clearInterval(timer);
+      live?.stop();
+      live = null;
+      chatUi.reset();
       data = EMPTY();
       render();
       // Sin sesión no se queda nada del último amigo abierto
-      current = null; fp = null; recs = []; games.clear();
+      current = null; fp = null; games.clear();
       for (const d of [dlg, $('recDlg')]) if (d?.open) { d.classList.remove('is-open'); d.close(); }
       $('friendBody').innerHTML = '';
       $('frCode').value = '';

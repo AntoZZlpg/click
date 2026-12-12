@@ -596,7 +596,7 @@ function fakeSupabase(n = 100) {
   const asked = [], writes = [];
   const account = {
     rows: [{ game_id: 5001, fav: true, own: false, done: false }], factors: [], aal: 'aal1', email: '',
-    profile: { display_name: null, avatar: {}, banner: 'b-cielo', showcase: [], friend_code: 'CK-12345678', coins: 7, items: [] },
+    profile: { display_name: null, avatar: {}, banner: 'b-cielo', showcase: [], friend_code: 'CK-12345678', coins: 7, items: [], rules_accepted: false, suspended_until: null },
     claimed: false,
     // Amigos (0008): lo que contesta my_friends, perfiles de amigos y recomendaciones
     friends: { friends: [], incoming: [], outgoing: [], blocked: [] },
@@ -713,17 +713,39 @@ function fakeSupabase(n = 100) {
       const f = account.friendProfiles[body?.p_user];
       return f && fr.friends.some(x => x.id === body.p_user) ? ok(f) : refuse('no_amigo');
     }
+    // Chat (0009): mensajes de 50 en 50, lo más nuevo primero
+    const shown = ({ with: _, ...m }) => (m.deleted ? { id: m.id, mine: m.mine, kind: m.kind, deleted: true, at: m.at } : { deleted: false, ...m });
+    const nextId = () => 700 + account.messages.length;
     if (path === 'rpc/recommend_game') {
       if (!fr.friends.some(x => x.id === body?.p_user)) return refuse('no_amigo');
-      account.messages.unshift({ id: 700 + account.messages.length, with: body.p_user, mine: true, kind: 'game', game_id: body.p_game, body: null, at: '2026-12-11T10:00:00Z' });
-      return ok(null);
+      if (pr.suspended_until) return refuse('suspendido');
+      const m = { id: nextId(), with: body.p_user, mine: true, kind: 'game', game_id: body.p_game, body: null, at: new Date().toISOString() };
+      account.messages.unshift(m);
+      return ok(shown(m));
     }
     if (path === 'rpc/conversation') {
       const f = fr.friends.find(x => x.id === body?.p_user);
       if (!f) return refuse('no_amigo');
       f.unread = 0;
-      return ok(account.messages.filter(m => m.with === body.p_user).map(({ with: _, ...m }) => m));
+      return ok(account.messages.filter(m => m.with === body.p_user && (body.p_before == null || m.id < body.p_before))
+        .sort((a, b) => b.id - a.id).slice(0, 50).map(shown));
     }
+    if (path === 'rpc/accept_rules') { pr.rules_accepted = true; return ok(null); }
+    if (path === 'rpc/send_message') {
+      if (!fr.friends.some(x => x.id === body?.p_to)) return refuse('no_amigo');
+      if (pr.suspended_until) return refuse('suspendido');
+      if (!pr.rules_accepted) return refuse('normas');
+      const m = { id: nextId(), with: body.p_to, mine: true, kind: 'text', body: body.p_body.trim().replace(/\s+/g, ' '), game_id: null, at: new Date().toISOString() };
+      account.messages.unshift(m);
+      return ok(shown(m));
+    }
+    if (path === 'rpc/delete_message') {
+      const m = account.messages.find(x => x.id === body?.p_id && x.mine && !x.deleted);
+      if (!m) return refuse('no_existe');
+      Object.assign(m, { deleted: true, body: null, game_id: null });
+      return ok(null);
+    }
+    if (path === 'rpc/mark_read') return ok(null);
     if (req.method() !== 'GET') return route.fulfill({ status: path.startsWith('rpc/') ? 200 : 201, headers: cors, contentType: 'application/json', body: path.startsWith('rpc/') ? 'null' : '[]' });
     if (path === 'user_games') return json(account.rows);
     if (path === 'profiles') {
@@ -891,7 +913,12 @@ async function accountPage({ turnstile, key = 'clave-prueba', n = 100 } = {}) {
   const fake = fakeSupabase(n);
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
   await serve(ctx, { supabase: fake.handler, turnstile });
-  await ctx.addInitScript(k => { localStorage.setItem('click.booted', 'true'); window.__CLICK_TURNSTILE__ = k; }, key);
+  await ctx.addInitScript(k => {
+    localStorage.setItem('click.booted', 'true');
+    window.__CLICK_TURNSTILE__ = k;
+    // Tiempo real falso: la prueba llama a window.__live.onInsert(fila) como lo haría Supabase
+    window.__CLICK_LIVE__ = { start(h) { window.__live = h; }, stop() { window.__live = null; } };
+  }, key);
   const page = await ctx.newPage();
   const asked = [];
   page.on('request', r => { if (r.url().includes('challenges.cloudflare.com')) asked.push(r.url()); });
@@ -1037,7 +1064,7 @@ test('friends: unread recommendations show on the friend and in the badge', asyn
   await page.waitForSelector('#userBadge:not([hidden])');
   assert.equal(await page.textContent('#userBadge'), '2');
   await page.click('#tabAmigos');
-  assert.match(await page.textContent('#frList [data-friend="u2"]'), /2 nuevas/);
+  assert.match(await page.textContent('#frList [data-friend="u2"]'), /2 sin leer/);
   assert.equal(await page.isHidden('#frEmpty'), true);
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -1063,11 +1090,18 @@ const withLeo = (extra = {}) => a => {
   a.friendProfiles.u2 = { ...LEO, banner: 'b-cielo', showcase: [5004], lists: { fav: Array.from({ length: 150 }, (_, i) => 5000 + i), own: [5001], done: [] } };
   Object.assign(a, extra);
 };
-async function openLeo(page) {
+// La ventana de Leo se abre en el chat; su perfil y sus listas están en la pestaña «Perfil»
+async function openChat(page) {
   await page.click('#tabAmigos');
   await page.click('#frList [data-friend="u2"]');
+  await page.waitForSelector('#friendDlg[open] #frPanChat .chat__list');
+}
+async function openLeo(page) {
+  await openChat(page);
+  await page.click('#frTabPerfil');
   await page.waitForSelector('#friendDlg[open] #frShelf [data-open]');
 }
+const ruled = (extra = {}) => a => { withLeo(extra)(a); a.profile.rules_accepted = true; };
 
 test('friends: open a friend, see their shelf and compare lists', async () => {
   const { fake, ctx, page, errors } = await profilePage({ n: 200, setup: withLeo() });
@@ -1093,12 +1127,12 @@ test('friends: open a friend, see their shelf and compare lists', async () => {
   await ctx.close();
 });
 
-test('friends: a recommendation card opens the game sheet over the friend window', async () => {
+test('chat: a recommended game shows as a card that opens the game sheet over the friend window', async () => {
   const { ctx, page, errors } = await profilePage({ n: 200, setup: withLeo({ messages: [{ id: 1, with: 'u2', mine: false, kind: 'game', game_id: 5000, body: null, at: '2026-12-10T10:00:00Z' }] }) });
-  await openLeo(page);
-  await page.waitForSelector('#frRecs [data-open="5000"]');
-  assert.match(await page.textContent('#frRecs'), /Te lo recomienda/);
-  await page.click('#frRecs [data-open="5000"]');
+  await openChat(page);
+  await page.waitForSelector('#chatList .msg--theirs [data-open="5000"]');
+  assert.match(await page.textContent('#chatList .msg--theirs'), /Te recomienda/);
+  await page.click('#chatList [data-open="5000"]');
   await page.waitForSelector('#sheet[open] .ocase');
   assert.equal(await page.textContent('#sheetTitle'), 'Juego de prueba 0');
   await page.keyboard.press('Escape');
@@ -1108,10 +1142,127 @@ test('friends: a recommendation card opens the game sheet over the friend window
   await ctx.close();
 });
 
-test('friends: with no recommendations yet, the window says how to send one', async () => {
-  const { ctx, page, errors } = await profilePage({ n: 200, setup: withLeo() });
-  await openLeo(page);
-  await page.waitForFunction(() => /Todavía no os habéis recomendado nada/.test(document.querySelector('#frRecs')?.textContent ?? ''));
+test('chat: with no messages yet, it says how to start', async () => {
+  const { ctx, page, errors } = await profilePage({ n: 200, setup: ruled() });
+  await openChat(page);
+  await page.waitForFunction(() => /Todavía no os habéis escrito/.test(document.querySelector('#chatList')?.textContent ?? ''));
+  assert.equal(await page.getAttribute('#frTabChat', 'aria-selected'), 'true', 'se abre en el chat');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('chat: accept the rules once, then Enter sends a tidy message that shows as mine', async () => {
+  const { fake, ctx, page, errors } = await profilePage({ n: 200, setup: withLeo() });
+  await openChat(page);
+  await page.waitForSelector('#chatRules [data-accept-rules]');
+  assert.equal(await page.locator('#chatForm').count(), 0, 'sin aceptar las normas no hay dónde escribir');
+  assert.equal(await page.getAttribute('#chatRules a', 'href'), 'normas.html');
+  await page.click('#chatRules [data-accept-rules]');
+  await page.waitForSelector('#chatText');
+  assert.equal(rpcBodies(fake, 'accept_rules').length, 1);
+  await page.fill('#chatText', '  hola   Leo ');
+  assert.equal(await page.textContent('#chatCount'), '13/500');
+  await page.press('#chatText', 'Enter');
+  await page.waitForSelector('#chatList .msg--mine');
+  assert.deepEqual(rpcBodies(fake, 'send_message').at(-1), { p_to: 'u2', p_body: 'hola Leo' });
+  assert.match(await page.textContent('#chatList .msg--mine'), /hola Leo/);
+  assert.equal(await page.inputValue('#chatText'), '');
+  await page.fill('#chatText', 'línea uno');
+  await page.press('#chatText', 'Shift+Enter');
+  assert.equal(rpcBodies(fake, 'send_message').length, 1, 'Mayúsculas+Intro no envía');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('chat: a phone number is stopped before sending, and the text stays', async () => {
+  const { fake, ctx, page, errors } = await profilePage({ n: 200, setup: ruled() });
+  await openChat(page);
+  await page.fill('#chatText', 'llámame al 612 345 678');
+  await page.click('#chatForm button[type="submit"]');
+  await page.waitForFunction(() => /teléfono/.test(document.querySelector('#chatSay').textContent));
+  assert.equal(rpcBodies(fake, 'send_message').length, 0);
+  assert.equal(await page.inputValue('#chatText'), 'llámame al 612 345 678');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+const liveRow = (extra = {}) => ({ id: 950, from_id: 'u2', to_id: '00000000-0000-4000-8000-000000000001', kind: 'text', body: '¿jugamos?', game_id: null, created_at: new Date().toISOString(), deleted_at: null, read_at: null, ...extra });
+
+test('chat: a live message from the open friend appears once, is marked read and adds no badge', async () => {
+  const { fake, ctx, page, errors } = await profilePage({ n: 200, setup: ruled() });
+  await openChat(page);
+  const row = liveRow();
+  await page.evaluate(r => window.__live.onInsert(r), row);
+  await page.waitForSelector('#chatList .msg--theirs');
+  await page.evaluate(r => window.__live.onInsert(r), row);
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('#chatList .msg--theirs').count(), 1, 'sin repetir');
+  assert.match(await page.textContent('#chatList .msg--theirs'), /¿jugamos\?/);
+  assert.deepEqual(rpcBodies(fake, 'mark_read').at(-1), { p_user: 'u2' });
+  assert.equal(await page.isHidden('#userBadge'), true);
+  await page.evaluate(r => window.__live.onUpdate({ ...r, body: null, deleted_at: new Date().toISOString() }), row);
+  await page.waitForFunction(() => /Mensaje borrado/.test(document.querySelector('#chatList .msg--theirs').textContent));
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('chat: a live message while no chat is open lights the badge', async () => {
+  const { fake, ctx, page, errors } = await profilePage({ n: 200, setup: ruled() });
+  await page.waitForSelector('#frList [data-friend="u2"]', { state: 'attached' });
+  assert.equal(await page.isHidden('#userBadge'), true);
+  fake.account.friends.friends[0].unread = 1;
+  await page.evaluate(r => window.__live.onInsert(r), liveRow());
+  await page.waitForSelector('#userBadge:not([hidden])');
+  assert.equal(await page.textContent('#userBadge'), '1');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('chat: delete my own message; it stays as «Mensaje borrado»', async () => {
+  const { fake, ctx, page, errors } = await profilePage({ n: 200, setup: ruled({ messages: [{ id: 10, with: 'u2', mine: true, kind: 'text', body: 'me equivoqué', game_id: null, at: '2026-12-11T10:00:00Z' }] }) });
+  await openChat(page);
+  await page.click('#chatList [data-msg="10"] .msg__more');
+  await page.click('#chatList [data-msg="10"] [data-del]');
+  await page.waitForFunction(() => /Mensaje borrado/.test(document.querySelector('#chatList [data-msg="10"]').textContent));
+  assert.deepEqual(rpcBodies(fake, 'delete_message').at(-1), { p_id: 10 });
+  assert.doesNotMatch(await page.textContent('#chatList'), /me equivoqué/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('chat: recommend one of my games from the chat', async () => {
+  const { fake, ctx, page, errors } = await profilePage({ n: 200, setup: ruled() });
+  await openChat(page);
+  await page.click('#chatForm [data-pick]');
+  await page.waitForSelector('#chatPick [data-rec-game="5001"]');
+  await page.click('#chatPick [data-rec-game="5001"]');
+  await page.waitForSelector('#chatList .msg--mine [data-open="5001"]');
+  assert.deepEqual(rpcBodies(fake, 'recommend_game').at(-1), { p_user: 'u2', p_game: 5001 });
+  assert.equal(await page.isHidden('#chatPick'), true, 'el selector se cierra');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('chat: a suspended account sees until when it cannot write', async () => {
+  const { ctx, page, errors } = await profilePage({ n: 200, setup: a => { ruled()(a); a.profile.suspended_until = '2026-12-19T10:00:00Z'; } });
+  await openChat(page);
+  await page.waitForSelector('#chatLocked');
+  assert.match(await page.textContent('#chatLocked'), /suspendida hasta el 19 dic/);
+  assert.equal(await page.locator('#chatForm').count(), 0);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('chat: older messages load 50 at a time', async () => {
+  const messages = Array.from({ length: 60 }, (_, i) => ({ id: i + 1, with: 'u2', mine: i % 2 === 0, kind: 'text', body: `mensaje ${i + 1}`, game_id: null, at: '2026-12-11T10:00:00Z' }));
+  const { fake, ctx, page, errors } = await profilePage({ n: 200, setup: ruled({ messages }) });
+  await openChat(page);
+  await page.waitForSelector('#chatMore');
+  assert.equal(await page.locator('#chatList .msg').count(), 50);
+  await page.click('#chatMore');
+  await page.waitForFunction(() => document.querySelectorAll('#chatList .msg').length === 60);
+  assert.deepEqual(rpcBodies(fake, 'conversation').at(-1), { p_user: 'u2', p_before: 11 });
+  assert.equal(await page.locator('#chatMore').count(), 0, 'no hay más');
   assert.deepEqual(errors, []);
   await ctx.close();
 });

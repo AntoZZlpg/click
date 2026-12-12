@@ -239,21 +239,6 @@ $$
 $$;
 revoke all on function public.too_many_messages(uuid) from public, anon, authenticated;
 
-create or replace function public.recommend_game(p_user uuid, p_game bigint) returns void
-language plpgsql volatile security definer set search_path = '' as
-$$
-declare uid uuid := auth.uid();
-begin
-  if uid is null then raise exception 'sin_sesion'; end if;
-  if not public.mfa_ok() then raise exception 'aal2'; end if;
-  if not public.are_friends(uid, p_user) or public.blocked_between(uid, p_user) then raise exception 'no_amigo'; end if;
-  if public.is_suspended(uid) then raise exception 'suspendido'; end if;
-  if not exists (select 1 from public.games g where g.id = p_game and g.parent_id is null) then raise exception 'juego'; end if;
-  if public.too_many_messages(uid) then raise exception 'muchos_mensajes'; end if;
-  insert into public.messages (from_id, to_id, kind, game_id) values (uid, p_user, 'game', p_game);
-  delete from public.messages m where m.created_at < now() - interval '12 months';
-end $$;
-
 -- Cómo se enseña un mensaje a quien lo pide (un borrado, sin texto ni juego)
 create or replace function public.message_json(m public.messages, uid uuid) returns jsonb
 language sql stable set search_path = '' as
@@ -264,6 +249,24 @@ $$
                             'deleted', false, 'at', m.created_at) end
 $$;
 revoke all on function public.message_json(public.messages, uuid) from public, anon, authenticated;
+
+-- Ahora devuelve la tarjeta creada, como send_message (antes no devolvía nada)
+drop function public.recommend_game(uuid, bigint);
+create function public.recommend_game(p_user uuid, p_game bigint) returns jsonb
+language plpgsql volatile security definer set search_path = '' as
+$$
+declare uid uuid := auth.uid(); m public.messages;
+begin
+  if uid is null then raise exception 'sin_sesion'; end if;
+  if not public.mfa_ok() then raise exception 'aal2'; end if;
+  if not public.are_friends(uid, p_user) or public.blocked_between(uid, p_user) then raise exception 'no_amigo'; end if;
+  if public.is_suspended(uid) then raise exception 'suspendido'; end if;
+  if not exists (select 1 from public.games g where g.id = p_game and g.parent_id is null) then raise exception 'juego'; end if;
+  if public.too_many_messages(uid) then raise exception 'muchos_mensajes'; end if;
+  insert into public.messages (from_id, to_id, kind, game_id) values (uid, p_user, 'game', p_game) returning * into m;
+  delete from public.messages x where x.created_at < now() - interval '12 months';
+  return public.message_json(m, uid);
+end $$;
 
 create or replace function public.send_message(p_to uuid, p_body text) returns jsonb
 language plpgsql volatile security definer set search_path = '' as
@@ -327,6 +330,6 @@ begin
 end $$;
 
 revoke all on function public.accept_rules(), public.send_message(uuid, text), public.delete_message(bigint),
-  public.mark_read(uuid), public.conversation(uuid, bigint) from public, anon;
+  public.mark_read(uuid), public.conversation(uuid, bigint), public.recommend_game(uuid, bigint) from public, anon;
 grant execute on function public.accept_rules(), public.send_message(uuid, text), public.delete_message(bigint),
-  public.mark_read(uuid), public.conversation(uuid, bigint) to authenticated;
+  public.mark_read(uuid), public.conversation(uuid, bigint), public.recommend_game(uuid, bigint) to authenticated;

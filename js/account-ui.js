@@ -188,10 +188,11 @@ export function initAccount({ url, key, captchaKey = '', store, sound, wallet, c
       msg('in', 'No se pudo cargar tu perfil ahora. Prueba a recargar la página.', true);
     }
     try {
-      const { initFriends } = await import('./friends-ui.js');
+      const [{ initFriends }, { chatApi }, { realtimeLive }] = await Promise.all([import('./friends-ui.js'), import('./chat.js'), import('./live.js')]);
       if (!sync) return;
-      friendsUi ??= initFriends({ api: friendsApi(client), catalog, store, sound, tabs, openGame, onBadge: setBadge, openDlg, closeDlg, onAddFriends: openFriends });
-      await friendsUi.load();
+      friendsUi ??= initFriends({ api: friendsApi(client), chat: chatApi(client), me: () => api.mine(), catalog, store, sound, tabs, openGame, onBadge: setBadge, openDlg, closeDlg, onAddFriends: openFriends });
+      // Las pruebas cambian el tiempo real de Supabase por uno falso
+      await friendsUi.load(window.__CLICK_LIVE__ ?? realtimeLive(client, user.id));
     } catch (err) {
       console.warn('No se pudieron cargar los amigos', err);
     }
