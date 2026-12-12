@@ -145,7 +145,14 @@ $('modQueue').addEventListener('submit', async e => {
     queue = queue.filter(r => r.id !== id);
     art.remove();
     count();
-    ($('modQueue').querySelector('article select') ?? $('modCount')).focus?.();
+    // El servidor cierra también las demás denuncias del mismo mensaje o nombre: se pide la cola otra vez
+    try {
+      const fresh = await rpc('mod_queue') ?? [];
+      const ids = new Set(fresh.map(r => r.id));
+      for (const el of $('modQueue').querySelectorAll('[data-report]')) if (!ids.has(Number(el.dataset.report))) el.remove();
+      queue = queue.filter(r => ids.has(r.id));
+      count();
+    } catch { /* se queda la lista que había; al aplicar sobre una ya cerrada saldrá el aviso */ }
   } catch (err) {
     btns.forEach(b => { b.disabled = false; });
     say(form, explainChat(err), true);

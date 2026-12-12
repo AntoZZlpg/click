@@ -758,7 +758,9 @@ function fakeSupabase(n = 100) {
     if (path === 'rpc/mod_queue') return fr.mod?.moderator && !fr.mod.needs_2fa ? ok(account.modQueue) : refuse('no_moderador');
     if (path === 'rpc/mod_resolve') {
       if (!account.modQueue.some(r => r.id === body?.p_report)) return refuse('no_existe');
-      account.modQueue = account.modQueue.filter(r => r.id !== body.p_report);
+      // Como el servidor: se cierran también las demás denuncias del mismo mensaje
+      const r0 = account.modQueue.find(r => r.id === body.p_report);
+      account.modQueue = account.modQueue.filter(r => r.id !== r0.id && !(r0.kind === 'message' && r.kind === 'message' && r.snapshot.message.id === r0.snapshot.message.id));
       fr.mod.pending = account.modQueue.length;
       return ok(null);
     }
@@ -1799,6 +1801,21 @@ test('moderation: lift a suspension', async () => {
   assert.deepEqual(rpcBodies(fake, 'mod_lift').at(-1), { p_user: 'u3', p_reason: 'revision' });
   assert.doesNotMatch(await b.textContent(), /Suspendido hasta/);
   assert.match(await b.textContent(), /Suspensión levantada/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('moderation: deciding a report also clears the other reports of the same message', async () => {
+  const { fake, ctx, page, errors } = await modPage(a => { MODERATOR(a); a.modQueue.push({ ...MSG_REPORT(), id: 43, note: null }); });
+  await page.waitForSelector('article[data-report="43"]');
+  const a = page.locator('article[data-report="41"]');
+  await a.locator('select[name="action"]').selectOption('avisar');
+  await a.locator('button[type="submit"]').click();
+  await page.waitForSelector('article[data-report="41"]', { state: 'detached' });
+  await page.waitForSelector('article[data-report="43"]', { state: 'detached' });
+  assert.equal(await page.locator('#modQueue article').count(), 1);
+  assert.match(await page.textContent('#modCount'), /1 denuncia\b/);
+  assert.equal(rpcBodies(fake, 'mod_resolve').length, 1);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
