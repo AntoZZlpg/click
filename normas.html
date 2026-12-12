@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Normas de la comunidad · CLICK!</title>
+<meta name="description" content="Cómo se habla en CLICK!, qué no está permitido y qué pasa si alguien se salta las normas.">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/tokens.css">
+<style>
+  body { margin: 0; font-family: var(--font); background: var(--screen); color: var(--ink); line-height: 1.6; }
+  main { max-width: 68ch; margin: 0 auto; padding: 40px 20px 64px; }
+  a { color: inherit; font-weight: 700; }
+  .back { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; text-decoration: none; }
+  .mark { display: inline-flex; gap: 2px; }
+  .mark i { display: block; width: 9px; height: 18px; background: var(--red); border-radius: 6px 2px 2px 6px; }
+  .mark i + i { background: var(--blue); border-radius: 2px 6px 6px 2px; }
+  h1 { font-size: 2rem; line-height: 1.15; margin: 24px 0 8px; }
+  h2 { font-size: 1.2rem; margin: 32px 0 6px; }
+  p, li { color: var(--ink); }
+  .meta { color: var(--ink-2); margin: 0; }
+  ul { padding-left: 1.2em; }
+</style>
+<script>
+  try { var t = JSON.parse(localStorage.getItem('click.theme')); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+</head>
+<body>
+<main>
+  <a class="back" href="./"><span class="mark" aria-hidden="true"><i></i><i></i></span> Volver a CLICK!</a>
+  <h1>Normas de la comunidad</h1>
+  <p class="meta">Última actualización: 12 de diciembre de 2026</p>
+
+  <p>En CLICK! puedes chatear con tus amigos y recomendaros juegos. Para que sea un sitio agradable para todos, y sobre todo para la gente más joven, hay unas pocas normas. Al chatear por primera vez te pedimos que las aceptes.</p>
+
+  <h2>Cómo hablamos</h2>
+  <ul>
+    <li>Con respeto, aunque no estéis de acuerdo sobre un juego.</li>
+    <li>Solo con gente que conoces: a los amigos se llega con su código, y te recomendamos no darlo a desconocidos ni publicarlo en redes.</li>
+    <li>Si algo te hace sentir mal, no contestes: bloquea y denuncia (te contamos cómo más abajo), y si quieres, cuéntaselo a un adulto de confianza.</li>
+  </ul>
+
+  <h2>Qué no está permitido</h2>
+  <ul>
+    <li>Insultar, amenazar, burlarse de alguien o acosarle.</li>
+    <li>Contenido sexual de cualquier tipo.</li>
+    <li>Pedir o dar datos personales: dirección, colegio, teléfono, redes sociales, fotos o contraseñas.</li>
+    <li>Quedar en persona con alguien que has conocido aquí.</li>
+    <li>Spam: el mismo mensaje una y otra vez, publicidad o cadenas.</li>
+    <li>Hacerse pasar por otra persona.</li>
+    <li>Usar un nombre de perfil ofensivo.</li>
+  </ul>
+  <p>Para ayudar, el chat no deja enviar enlaces, correos electrónicos ni números de teléfono, y tapa con asteriscos los insultos más comunes. Además hay un límite de mensajes por minuto y por día.</p>
+
+  <h2>Denunciar y bloquear</h2>
+  <ul>
+    <li><strong>Denunciar un mensaje:</strong> en el chat, pulsa los tres puntos junto al mensaje y elige «Denunciar». Elige el motivo y, si quieres, explica qué pasa.</li>
+    <li><strong>Denunciar un nombre:</strong> en la ventana de tu amigo, pestaña «Perfil», pulsa «Denunciar su nombre».</li>
+    <li><strong>Bloquear:</strong> al final de la misma pestaña «Perfil», abre «Bloquear» y confírmalo. Quien está bloqueado deja de ser tu amigo, no puede escribirte ni enviarte solicitudes y no se le avisa.</li>
+  </ul>
+  <p>La persona denunciada no sabe quién la ha denunciado. Las denuncias las revisa una persona, quien modera CLICK!, que solo ve el mensaje denunciado y los pocos mensajes de alrededor. Cuando se revisa tu denuncia te llega un aviso en «Tu cuenta».</p>
+
+  <h2>Qué pasa si alguien se salta las normas</h2>
+  <p>Según lo grave que sea y si ya había pasado antes, puede pasar una de estas cosas:</p>
+  <ul>
+    <li>Un aviso.</li>
+    <li>Se borra el mensaje.</li>
+    <li>Se cambia el nombre del perfil a «Jugador».</li>
+    <li>Se suspende la cuenta 7 días.</li>
+    <li>Se suspende la cuenta para siempre.</li>
+  </ul>
+  <p>Con la cuenta suspendida no se puede chatear, pedir amistad ni cambiar el nombre, pero sí seguir usando el buscador y tus listas. La persona recibe un aviso en «Tu cuenta» con lo que se ha decidido y por qué.</p>
+
+  <h2 id="reclamar">Cómo reclamar</h2>
+  <p>Si crees que una decisión es un error, escríbenos al correo de contacto que aparece en la <a href="privacidad.html#contacto">página de privacidad</a>. Cuéntanos tu código de amigo (CK-…) y qué aviso te ha llegado. Lo revisaremos y te contestaremos; si nos equivocamos, lo deshacemos.</p>
+</main>
+</body>
+</html>
