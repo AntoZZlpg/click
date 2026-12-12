@@ -5,6 +5,8 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { avatarSvg } from './avatar.js';
 import { esc } from './cover.js';
 import { REPORT_REASONS, explainChat, day } from './chat.js';
+import { createCatalog } from './catalog.js';
+import { gameHash } from './links.js';
 
 const LIB = 'vendor/supabase-2.120.0.js';
 const $ = id => document.getElementById(id);
@@ -59,7 +61,7 @@ function suspension(t) {
 
 function line(m, reported, who) {
   const text = m.deleted ? '<i>Mensaje borrado</i>'
-    : m.kind === 'game' ? `Recomienda un juego (<a href="./#juego/${esc(m.game_id)}" target="_blank" rel="noopener">n.º ${esc(m.game_id)}</a>)`
+    : m.kind === 'game' ? `<span data-game="${esc(m.game_id)}">Recomienda un juego (<a href="./#juego/${esc(m.game_id)}" target="_blank" rel="noopener">n.º ${esc(m.game_id)}</a>)</span>`
     : esc(m.body ?? '');
   return `<li class="${reported ? 'is-reported' : ''}"><b>${esc(who)}</b> <span>${text}</span> <time>${esc(when(m.at))}</time></li>`;
 }
@@ -102,6 +104,22 @@ function article(r) {
   </article>`;
 }
 
+// Los juegos recomendados salen primero con su número; luego se pone el título del catálogo
+async function gameTitles() {
+  const spans = [...$('modQueue').querySelectorAll('[data-game]')];
+  if (!spans.length) return;
+  try {
+    const games = await createCatalog({ url: SUPABASE_URL, key: SUPABASE_KEY }).many(spans.map(el => el.dataset.game));
+    const by = new Map(games.map(g => [String(g.id), g]));
+    for (const el of spans) {
+      const g = by.get(el.dataset.game);
+      if (g) el.innerHTML = `Recomienda «${esc(g.title)}» (<a href="./${esc(gameHash(g))}" target="_blank" rel="noopener">ver ficha</a>)`;
+    }
+  } catch (err) {
+    console.warn('No se pudieron traer los títulos de los juegos', err);
+  }
+}
+
 function count() {
   const n = queue.length;
   $('modCount').hidden = false;
@@ -112,6 +130,7 @@ function render() {
   $('modState').hidden = true;
   count();
   $('modQueue').innerHTML = queue.map(article).join('');
+  gameTitles();
 }
 
 const say = (form, text = '', error = false) => {

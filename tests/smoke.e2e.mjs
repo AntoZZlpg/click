@@ -1759,7 +1759,9 @@ test('moderation: the queue shows context; resolving one sends mod_resolve and r
   assert.equal(lines.length, 3);
   assert.match(lines[0], /hola, ¿jugamos\?/);
   assert.match(lines[1], /eres un \*{6}/);
-  assert.match(lines[2], /recomienda un juego/i);
+  await page.waitForFunction(() => /Juego de prueba 3/.test(document.querySelector('article[data-report="41"] .mod__ctx').textContent));
+  assert.match((await a.locator('.mod__ctx li').allTextContents())[2], /Recomienda «Juego de prueba 3»/);
+  assert.match(await a.locator('.mod__ctx a').getAttribute('href'), /^\.\/#juego\/5003-juego-de-prueba-3$/);
   assert.equal(await a.locator('.mod__ctx li.is-reported').count(), 1);
   assert.match(await a.locator('.mod__ctx li.is-reported').textContent(), /eres un/);
   // Sin elegir qué hacer no se manda nada
@@ -1830,6 +1832,25 @@ test('friends: the badge catches up as soon as you come back to the page', async
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await page.waitForSelector('#userBadge:not([hidden])');
   assert.equal(await page.textContent('#userBadge'), '1');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('account: on a phone the security buttons fit their text with room to spare', async () => {
+  const { ctx, page, errors } = await profilePage();
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.click('#tabSeguridad');
+  await page.waitForSelector('#acctMfaOn', { state: 'visible' });
+  const tight = await page.evaluate(() => [...document.querySelectorAll('#panSeguridad .btn')]
+    .filter(b => b.offsetParent)
+    .map(b => {
+      const r = document.createRange();
+      r.selectNodeContents(b);
+      const text = r.getBoundingClientRect(), box = b.getBoundingClientRect();
+      return { label: b.textContent.trim(), room: Math.round(box.height - text.height), over: Math.round(text.width - box.width) };
+    })
+    .filter(x => x.room < 16 || x.over > 0));
+  assert.deepEqual(tight, [], 'ningún botón con el texto apretado o fuera');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
