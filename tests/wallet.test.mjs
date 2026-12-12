@@ -10,9 +10,10 @@ function memStorage(init = {}) {
 
 // Reloj a mano: los avisos se guardan y se lanzan cuando la prueba quiere
 function manualTimers() {
-  const due = [];
+  const due = [], delays = [];
   return {
-    setTimer: fn => { due.push(fn); return due.length; },
+    delays,
+    setTimer: (fn, ms) => { due.push(fn); delays.push(ms); return due.length; },
     clearTimer: id => { due[id - 1] = null; },
     pending: () => due.filter(Boolean).length,
     async run() { const fns = due.splice(0).filter(Boolean); for (const f of fns) f(); await new Promise(r => setTimeout(r, 0)); },
@@ -166,4 +167,18 @@ test('wallet: signing out while the account is still loading stays signed out', 
   assert.equal(wallet.value(), 0);
   assert.equal(wallet.tap(), 1);
   assert.equal(store.get('coins'), 1);
+});
+
+test('wallet: while the server keeps failing it waits longer each time, then goes back to normal', async () => {
+  const { t, wallet, api } = setup();
+  await wallet.signIn(api);
+  api.fail = true;
+  wallet.tap();
+  for (let i = 0; i < 6; i++) await t.run();
+  assert.deepEqual(t.delays, [4000, 8000, 16000, 32000, 60000, 60000, 60000], 'el doble cada vez, como mucho un minuto');
+  api.fail = false;
+  await t.run();
+  assert.equal(api.coins, 1, 'al volver la red se cuenta el toque');
+  wallet.tap();
+  assert.equal(t.delays.at(-1), 4000, 'y se vuelve al ritmo normal');
 });

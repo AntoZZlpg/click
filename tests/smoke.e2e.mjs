@@ -1819,3 +1819,17 @@ test('moderation: deciding a report also clears the other reports of the same me
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('friends: the badge catches up as soon as you come back to the page', async () => {
+  const { fake, ctx, page, errors } = await profilePage();
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#acctDlg', { state: 'hidden' });
+  assert.equal(await page.isHidden('#userBadge'), true);
+  // Mientras estabas en otra pestaña te llegó una solicitud
+  fake.account.friends.incoming = [{ id: 31, user: 'u2', name: 'Leo', avatar: {}, code: 'CK-22222222' }];
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForSelector('#userBadge:not([hidden])');
+  assert.equal(await page.textContent('#userBadge'), '1');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

@@ -8,6 +8,7 @@ export function createWallet({ store, every = 4000, setTimer = setTimeout, clear
   let server = 0;
   let pending = 0;   // toques que el servidor aún no ha contado
   let timer = 0;
+  let wait = every;  // tras un fallo se espera el doble cada vez, hasta un minuto
   let sending = false;
   let session = 0;   // cambia al cerrar sesión: lo que llegue de antes ya no vale
   const subs = new Set();
@@ -18,7 +19,7 @@ export function createWallet({ store, every = 4000, setTimer = setTimeout, clear
 
   function schedule() {
     if (timer || !api || !pending) return;
-    timer = setTimer(() => { timer = 0; flush(); }, every);
+    timer = setTimer(() => { timer = 0; flush(); }, wait);
   }
 
   async function flush() {
@@ -32,8 +33,10 @@ export function createWallet({ store, every = 4000, setTimer = setTimeout, clear
       // Lo que no contó por ir demasiado rápido se manda en la próxima tanda; si ya no
       // quedan monedas por hoy, se olvida.
       pending = r.left === 0 ? 0 : Math.min(Math.max(pending - r.granted, 0), 60);
+      wait = every;
       emit();
     } catch (err) {
+      if (a === api) wait = Math.min(wait * 2, 60000);
       console.warn('No se pudieron guardar las monedas; se reintentará', err);
     } finally {
       sending = false;
@@ -66,6 +69,7 @@ export function createWallet({ store, every = 4000, setTimer = setTimeout, clear
       session++;
       api = null;
       pending = 0;
+      wait = every;
       if (timer) clearTimer(timer);
       timer = 0;
       emit();

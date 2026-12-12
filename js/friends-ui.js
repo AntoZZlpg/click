@@ -16,7 +16,7 @@ const NOT_A_CODE = 'Un código de amigo es CK- y 8 cifras, por ejemplo CK-123456
  * api: friendsApi() · chat: chatApi() · me(): my_profile · tabs: { select, onShow } (de account-ui)
  * openGame(id): abre la ficha · onBadge(n): avisos sin ver (solicitudes y mensajes nuevos) para el botón de arriba
  */
-export function initFriends({ api, chat, me, catalog, store, sound, tabs, openGame, onBadge, openDlg, closeDlg, onAddFriends = () => {}, every = 120000 }) {
+export function initFriends({ api, chat, me, catalog, store, sound, tabs, openGame, onBadge, openDlg, closeDlg, onAddFriends = () => {}, every = 60000 }) {
   let data = EMPTY();
   let alive = false;   // hay sesión: lo que llegue después de cerrarla se tira
   let seq = 0;         // solo vale la última respuesta de my_friends
@@ -149,6 +149,8 @@ export function initFriends({ api, chat, me, catalog, store, sound, tabs, openGa
   });
 
   tabs.onShow(name => { if (name === 'Amigos') refresh(); });
+  // Al volver a la pestaña de la web, solicitudes y avisos al día sin esperar al siguiente repaso
+  document.addEventListener('visibilitychange', () => { if (alive && document.visibilityState === 'visible') refresh(); });
 
   $('acctNotices').addEventListener('click', async e => {
     const b = e.target.closest('[data-seen]');
