@@ -1,0 +1,110 @@
+[
+ {
+  "text": "¿Jugamos al Mario Kart?",
+  "problem": null
+ },
+ {
+  "text": "nos vemos a las 5",
+  "problem": null
+ },
+ {
+  "text": "tengo 3 juegos y 2 consolas",
+  "problem": null
+ },
+ {
+  "text": "el 2024 fue bueno",
+  "problem": null
+ },
+ {
+  "text": "Puntuación 9.5",
+  "problem": null
+ },
+ {
+  "text": "Lo terminé ayer. Es genial",
+  "problem": null
+ },
+ {
+  "text": "¿Te gustó? Me encantó. De verdad",
+  "problem": null
+ },
+ {
+  "text": "el 3 de mayo a las 17:30",
+  "problem": null
+ },
+ {
+  "text": "Mario Kart 8 Deluxe",
+  "problem": null
+ },
+ {
+  "text": "mira www.ejemplo.com",
+  "problem": "enlace"
+ },
+ {
+  "text": "entra en discord.gg/abc",
+  "problem": "enlace"
+ },
+ {
+  "text": "HTTP://x.y",
+  "problem": "enlace"
+ },
+ {
+  "text": "w w w . algo . com",
+  "problem": "enlace"
+ },
+ {
+  "text": "juego.es",
+  "problem": "enlace"
+ },
+ {
+  "text": "sígueme en x.com",
+  "problem": "enlace"
+ },
+ {
+  "text": "escríbeme a ana@correo.es",
+  "problem": "correo"
+ },
+ {
+  "text": "ana @ gmail . com",
+  "problem": "correo"
+ },
+ {
+  "text": "612345678",
+  "problem": "telefono"
+ },
+ {
+  "text": "612 345 678",
+  "problem": "telefono"
+ },
+ {
+  "text": "6 1 2 – 3 4 5 – 6 7 8",
+  "problem": "telefono"
+ },
+ {
+  "text": "+34 (612) 34-56-78",
+  "problem": "telefono"
+ },
+ {
+  "text": "llámame al 91 234 56",
+  "problem": "telefono"
+ },
+ {
+  "text": "mi récord: 123456 puntos",
+  "problem": null
+ },
+ {
+  "text": "visita algo .com",
+  "problem": "enlace"
+ },
+ {
+  "text": "   ",
+  "problem": "vacio"
+ },
+ {
+  "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "problem": "largo"
+ },
+ {
+  "text": "  hola  \n  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  ",
+  "problem": null
+ }
+]

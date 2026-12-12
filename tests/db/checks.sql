@@ -181,7 +181,7 @@ select pg_temp.fails($q$insert into friendships values ('00000000-0000-0000-0000
 select pg_temp.fails($q$insert into friend_requests (from_id, to_id) values (auth.uid(), '00000000-0000-0000-0000-00000000000a')$q$, '42501', 'las solicitudes solo por la función');
 select pg_temp.fails($q$insert into messages (from_id, to_id, kind, game_id) values (auth.uid(), '00000000-0000-0000-0000-00000000000a', 'game', 119388)$q$, '42501', 'los mensajes solo por la función');
 select pg_temp.fails($q$insert into blocks values (auth.uid(), '00000000-0000-0000-0000-00000000000a')$q$, '42501', 'los bloqueos solo por la función');
-select pg_temp.fails('select * from messages', '42501', 'nadie lee los mensajes directamente');
+select pg_temp.ok((select count(*) = 0 from messages), 'sin amistad no se ve ningún mensaje');
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
 select pg_temp.ok((select send_friend_request('CK-11111111')->>'error' = 'sin_nombre'), 'sin nombre no se piden amistades');
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
@@ -284,6 +284,93 @@ set role authenticated;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
 select pg_temp.ok((select send_friend_request('CK-33333333')->>'error' = 'codigo'), 'una cuenta borrada ya no tiene código');
 reset role;
+
+-- ---------- Chat ----------
+-- Los mismos casos que comprueba el navegador (tests/chat-cases.json)
+select pg_temp.ok(public.chat_problem(c->>'text') is not distinct from c->>'problem', 'filtro del chat: «' || left(c->>'text', 40) || '»')
+  from jsonb_array_elements(:'chat_cases'::jsonb) c;
+select pg_temp.ok(public.mask_words('eres un gilipollas jaja') = 'eres un ********** jaja', 'insulto tapado con asteriscos');
+select pg_temp.ok(public.mask_words('Mi computadora es la PUTA leche, idiotas') = 'Mi computadora es la **** leche, *******', 'solo la palabra entera, también en plural y mayúsculas');
+select pg_temp.ok(public.mask_words('Sh1t, se ha retrasado otra vez') = '****, se ha retrasado otra vez', 'disfrazado con números; «retrasado» de juegos no se tapa');
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000000d', 'd@ejemplo.test');
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.fails($q$select chat_problem('x')$q$, '42501', 'los filtros son solo del servidor');
+select pg_temp.fails($q$select send_message('00000000-0000-0000-0000-00000000000b', 'hola')$q$, 'normas', 'antes de chatear hay que aceptar las normas');
+select accept_rules();
+select pg_temp.ok((select my_profile()->>'rules_accepted' = 'true'), 'normas aceptadas');
+select pg_temp.ok((select r->>'body' = 'hola Beto' and r->>'mine' = 'true' and r->>'kind' = 'text' and r->>'deleted' = 'false'
+  from send_message('00000000-0000-0000-0000-00000000000b', E'  hola \n  Beto ') r), 'el mensaje se guarda limpio');
+select pg_temp.ok((select send_message('00000000-0000-0000-0000-00000000000b', 'eres un gilipollas jaja')->>'body' = 'eres un ********** jaja'), 'los insultos llegan tapados');
+select pg_temp.fails($q$select send_message('00000000-0000-0000-0000-00000000000b', 'mi tel 612 345 678')$q$, 'telefono', 'no se mandan teléfonos');
+select pg_temp.fails($q$select send_message('00000000-0000-0000-0000-00000000000b', 'mira w w w . algo . com')$q$, 'enlace', 'no se mandan enlaces');
+select pg_temp.fails($q$select send_message('00000000-0000-0000-0000-00000000000b', 'ana @ gmail . com')$q$, 'correo', 'no se mandan correos');
+reset role;
+select pg_temp.ok((select count(*) = 0 from messages where body ~ '612|algo|gmail'), 'lo rechazado no se guarda');
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
+select update_profile('Dani', '{}', 'b-cielo', '{}');
+select accept_rules();
+select pg_temp.fails($q$select send_message('00000000-0000-0000-0000-00000000000a', 'hola')$q$, 'no_amigo', 'quien no es amigo no escribe');
+select pg_temp.ok((select count(*) = 0 from messages), 'nadie ve mensajes de otros');
+select pg_temp.ok((select not chat_visible('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000b')), 'nadie averigua si otros dos son amigos');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select pg_temp.ok((select count(*) >= 2 and bool_and(auth.uid() in (from_id, to_id)) from messages), 'cada uno ve sus mensajes (para el tiempo real)');
+select pg_temp.fails($q$update messages set body = 'x' where to_id = auth.uid()$q$, '42501', 'nadie cambia mensajes a mano');
+select pg_temp.fails($q$select delete_message((select max(id) from messages))$q$, 'no_existe', 'no se borran mensajes de otro');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select delete_message((select max(id) from messages where from_id = auth.uid()));
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select pg_temp.ok((select c->0->>'deleted' = 'true' and not c->0 ? 'body' and not c->0 ? 'game_id' and c->1->>'deleted' = 'false'
+  from conversation('00000000-0000-0000-0000-00000000000a') c), 'un mensaje borrado sale como borrado y sin texto');
+reset role;
+select pg_temp.ok((select body is null and deleted_at is not null from messages where id = (select max(id) from messages)), 'el texto se borra de verdad');
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select mark_read('00000000-0000-0000-0000-00000000000a');
+select block_user('00000000-0000-0000-0000-00000000000a');
+select pg_temp.ok((select count(*) = 0 from messages), 'tras bloquear no se ven los mensajes');
+select unblock_user('00000000-0000-0000-0000-00000000000a');
+select send_friend_request('CK-11111111');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.ok((select send_friend_request('CK-22222222')->>'status' = 'friends'), 'vuelven a ser amigos');
+-- Páginas de 50: lo más nuevo primero y luego «ver anteriores»
+reset role;
+insert into messages (from_id, to_id, kind, body, created_at)
+  select '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000b', 'text', 'm' || i, now() - interval '2 hours' from generate_series(1, 60) i;
+set role authenticated;
+select pg_temp.ok((select jsonb_array_length(conversation('00000000-0000-0000-0000-00000000000b')) = 50), 'la conversación llega de 50 en 50');
+select pg_temp.ok((with p as (select conversation('00000000-0000-0000-0000-00000000000b') c)
+  select jsonb_array_length(conversation('00000000-0000-0000-0000-00000000000b', (select (c->49->>'id')::bigint from p))) =
+         (select count(*) - 50 from messages) from p), 'y con p_before llegan los anteriores');
+-- Suspendido: entra y ve sus listas, pero no chatea, ni recomienda, ni pide amistad, ni cambia el nombre
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
+select send_friend_request('CK-11111111');
+reset role;
+update profiles set suspended_until = now() + interval '1 day' where id = '00000000-0000-0000-0000-00000000000a';
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.fails($q$select send_message('00000000-0000-0000-0000-00000000000b', 'hola')$q$, 'suspendido', 'suspendido no chatea');
+select pg_temp.fails($q$select recommend_game('00000000-0000-0000-0000-00000000000b', 119388)$q$, 'suspendido', 'suspendido no recomienda');
+select pg_temp.ok((select send_friend_request('CK-22222222')->>'error' = 'suspendido'), 'suspendido no pide amistad');
+select pg_temp.fails($q$select answer_friend_request((my_friends()->'incoming'->0->>'id')::bigint, true)$q$, 'suspendido', 'suspendido no acepta amistades');
+select pg_temp.fails($q$select update_profile('Otra', '{}', 'b-cielo', '{}')$q$, 'suspendido', 'suspendido no cambia el nombre');
+select pg_temp.ok((select update_profile('Ana', '{}', 'b-cielo', '{}')->>'display_name' = 'Ana'), 'pero sí el resto del perfil');
+select pg_temp.ok((select my_profile()->>'suspended_until' is not null), 'y sabe hasta cuándo');
+select answer_friend_request((my_friends()->'incoming'->0->>'id')::bigint, false);
+reset role;
+update profiles set suspended_until = null where id = '00000000-0000-0000-0000-00000000000a';
+-- Con la verificación en dos pasos activada hace falta aal2 también para leer mensajes
+insert into auth.mfa_factors values ('00000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-00000000000a', 'verified');
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+set request.jwt.claims = '{"aal":"aal1"}';
+select pg_temp.ok((select count(*) = 0 from messages), 'con aal1 no se leen mensajes');
+select pg_temp.fails($q$select send_message('00000000-0000-0000-0000-00000000000b', 'hola')$q$, 'aal2', 'con aal1 no se chatea');
+set request.jwt.claims = '';
+reset role;
+delete from auth.mfa_factors;
+delete from auth.users where id = '00000000-0000-0000-0000-00000000000d';
 
 -- Búsqueda: sin tildes, con palabras sueltas y con alguna errata
 select pg_temp.ok((select title from search_games('pokemon') limit 1) = 'Pokémon Scarlet', 'pokemon encuentra Pokémon');
