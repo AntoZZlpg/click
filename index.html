@@ -96,6 +96,7 @@
       </a>
       </div>
       <div class="bar__right">
+        <a class="modlink" id="modLink" href="moderacion.html" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 4.5 5.4v5.8c0 4.8 3.2 8.5 7.5 9.8 4.3-1.3 7.5-5 7.5-9.8V5.4z" fill="currentColor"/><path d="m8.6 12 2.4 2.4 4.6-4.8" fill="none" stroke="var(--tile)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="modText">Moderación</span></a>
         <time class="clock" id="clock" aria-label="Hora"></time>
         <span class="battery" id="battery" hidden><span class="battery__pct" id="batteryPct"></span><span class="battery__body" aria-hidden="true"><i id="batteryLevel"></i></span></span>
         <button class="icon-btn" id="soundBtn" type="button" aria-pressed="false" aria-label="Silenciar sonidos">
@@ -271,6 +272,25 @@
   </div>
   <div class="compare__body friend__body" id="friendBody"></div>
 </dialog>
+<dialog class="compare rec report" id="reportDlg" aria-labelledby="reportTitle">
+  <div class="compare__head">
+    <h2 id="reportTitle">Denunciar</h2>
+    <button class="icon-btn" type="button" data-close aria-label="Cerrar">
+      <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+  <form class="compare__body rec__body" id="reportForm" novalidate>
+    <p class="report__what" id="reportWhat"></p>
+    <fieldset class="report__reasons" id="reportReasons"><legend>¿Qué pasa?</legend></fieldset>
+    <label class="field report__note" for="reportNote">Cuéntanos algo más (si quieres)
+      <textarea id="reportNote" maxlength="200" rows="3"></textarea>
+      <span class="chat__count" id="reportCount" aria-hidden="true">0/200</span>
+    </label>
+    <p class="acct__note">Solo lo verá quien modera CLICK!. La otra persona no sabrá quién lo ha denunciado.</p>
+    <button class="btn" type="submit">Enviar denuncia</button>
+    <p class="acct__msg" role="status"></p>
+  </form>
+</dialog>
 <dialog class="compare rec" id="recDlg" aria-labelledby="recTitle">
   <div class="compare__head">
     <h2 id="recTitle">Recomendar</h2>
@@ -320,6 +340,7 @@
       <p class="acct__msg" role="status"></p>
     </form>
     <div id="acctIn" hidden>
+      <ul class="notices" id="acctNotices" aria-label="Avisos" hidden></ul>
       <div class="ptabs" role="tablist" aria-label="Tu cuenta">
         <button class="ptab" type="button" role="tab" id="tabPerfil" aria-controls="panPerfil" aria-selected="true">Perfil</button>
         <button class="ptab" type="button" role="tab" id="tabAmigos" aria-controls="panAmigos" aria-selected="false" tabindex="-1">Amigos<span class="ptab__badge" id="tabBadge" hidden></span></button>

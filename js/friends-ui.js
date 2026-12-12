@@ -4,9 +4,10 @@ import { avatarSvg, bannerSvg } from './avatar.js';
 import { esc, caseHTML, coverHTML } from './cover.js';
 import { cleanCode, compareLists, explainFriend, nameOf } from './friends.js';
 import { initChat } from './chat-ui.js';
+import { REPORT_REASONS, explainChat, noticeText } from './chat.js';
 
 const $ = id => document.getElementById(id);
-const EMPTY = () => ({ friends: [], incoming: [], outgoing: [], blocked: [] });
+const EMPTY = () => ({ friends: [], incoming: [], outgoing: [], blocked: [], notices: [], mod: null });
 const LISTS = [['fav', 'Favoritos'], ['own', 'Los tiene'], ['done', 'Terminados']];
 const CHUNK = 100; // ids por petición al catálogo, para que la dirección no sea enorme
 const NOT_A_CODE = 'Un código de amigo es CK- y 8 cifras, por ejemplo CK-12345678.';
@@ -15,7 +16,7 @@ const NOT_A_CODE = 'Un código de amigo es CK- y 8 cifras, por ejemplo CK-123456
  * api: friendsApi() · chat: chatApi() · me(): my_profile · tabs: { select, onShow } (de account-ui)
  * openGame(id): abre la ficha · onBadge(n): avisos sin ver (solicitudes y mensajes nuevos) para el botón de arriba
  */
-export function initFriends({ api, chat, me, catalog, store, sound, tabs, openGame, onBadge, openDlg, closeDlg, onAddFriends = () => {}, onReport = null, every = 120000 }) {
+export function initFriends({ api, chat, me, catalog, store, sound, tabs, openGame, onBadge, openDlg, closeDlg, onAddFriends = () => {}, every = 120000 }) {
   let data = EMPTY();
   let alive = false;   // hay sesión: lo que llegue después de cerrarla se tira
   let seq = 0;         // solo vale la última respuesta de my_friends
@@ -35,7 +36,25 @@ export function initFriends({ api, chat, me, catalog, store, sound, tabs, openGa
     el.textContent = text;
     el.classList.toggle('is-error', error);
   };
-  const count = () => data.incoming.length + data.friends.reduce((n, f) => n + (f.unread || 0), 0);
+  const count = () => data.incoming.length + data.notices.length + data.friends.reduce((n, f) => n + (f.unread || 0), 0);
+
+  // Avisos de moderación (arriba de «Tu cuenta») y el enlace a la página de moderación
+  function renderNotices() {
+    $('acctNotices').hidden = !data.notices.length;
+    $('acctNotices').innerHTML = data.notices.map(n => `<li class="notice">
+      <p>${esc(noticeText(n))}</p>
+      <span class="notice__act">${n.kind === 'decision' && n.action !== 'levantar' ? '<a href="normas.html#reclamar" target="_blank" rel="noopener">Cómo reclamar</a>' : ''}
+      <button class="btn btn--sm" type="button" data-seen="${esc(n.id)}">Entendido</button></span></li>`).join('');
+    const mod = data.mod;
+    const link = $('modLink');
+    link.hidden = !mod?.moderator;
+    if (!mod?.moderator) return;
+    const n = mod.pending || 0;
+    $('modText').textContent = mod.needs_2fa || !n ? 'Moderación' : `${n} ${n === 1 ? 'denuncia' : 'denuncias'}`;
+    link.setAttribute('aria-label', mod.needs_2fa ? 'Moderación: hace falta la verificación en dos pasos'
+      : `Moderación: ${n} ${n === 1 ? 'denuncia' : 'denuncias'} por revisar`);
+    link.classList.toggle('is-busy', n > 0 && !mod.needs_2fa);
+  }
 
   function render() {
     $('frInBox').hidden = !data.incoming.length;
@@ -54,6 +73,7 @@ export function initFriends({ api, chat, me, catalog, store, sound, tabs, openGa
     $('frBlocked').innerHTML = data.blocked.map(b => `<li class="fr__item" data-user="${esc(b.id)}">${face(b)}
       <span class="fr__who"><b>${esc(nameOf(b))}</b></span>
       <span class="fr__act"><button class="btn btn--quiet btn--sm" type="button" data-unblock>Desbloquear</button></span></li>`).join('');
+    renderNotices();
     const n = count();
     $('tabBadge').hidden = !n;
     $('tabBadge').innerHTML = n ? `${n}<span class="sr-only"> ${n === 1 ? 'aviso' : 'avisos'}</span>` : '';
@@ -129,6 +149,75 @@ export function initFriends({ api, chat, me, catalog, store, sound, tabs, openGa
   });
 
   tabs.onShow(name => { if (name === 'Amigos') refresh(); });
+
+  $('acctNotices').addEventListener('click', async e => {
+    const b = e.target.closest('[data-seen]');
+    if (!b) return;
+    b.disabled = true;
+    try {
+      await chat.seen(Number(b.dataset.seen));
+      sound.play('tick');
+    } catch (err) {
+      console.warn('No se pudo marcar el aviso', err);
+    }
+    await refresh();
+  });
+
+  // ---------- Denunciar un mensaje o un nombre ----------
+  const rep = $('reportDlg');
+  const repForm = $('reportForm');
+  let reporting = null; // { kind: 'message' | 'name', friend, msg }
+  $('reportReasons').insertAdjacentHTML('beforeend', REPORT_REASONS.map(([k, t]) =>
+    `<label class="tick"><input type="radio" name="reason" value="${k}"> ${t}</label>`).join(''));
+  const sayRep = (text = '', error = false) => {
+    const el = repForm.querySelector(':scope > [role="status"]');
+    el.textContent = text;
+    el.classList.toggle('is-error', error);
+  };
+  const sayFriend = (text = '', error = false) => {
+    const el = $('frSay');
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle('is-error', error);
+  };
+  function openReport(target) {
+    reporting = target;
+    repForm.reset();
+    $('reportCount').textContent = '0/200';
+    sayRep();
+    const who = nameOf(target.friend);
+    const m = target.msg;
+    $('reportTitle').textContent = target.kind === 'name' ? `Denunciar el nombre de ${who}` : 'Denunciar un mensaje';
+    $('reportWhat').textContent = target.kind === 'name' ? `Nombre: «${who}»`
+      : `${who}: ${m.kind === 'game' ? `te recomienda ${games.get(String(m.game_id))?.title ?? 'un juego'}` : `«${m.body}»`}`;
+    openDlg(rep);
+    sound.play('open');
+  }
+  const closeRep = () => { if (rep.open) closeDlg(rep); reporting = null; };
+  rep.addEventListener('cancel', e => { e.preventDefault(); closeRep(); });
+  rep.addEventListener('click', e => { if (e.target === rep || e.target.closest('[data-close]')) closeRep(); });
+  $('reportNote').addEventListener('input', () => { $('reportCount').textContent = `${$('reportNote').value.length}/200`; });
+  repForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!reporting) return;
+    const reason = repForm.elements.reason.value;
+    if (!reason) { sayRep('Elige un motivo.', true); repForm.querySelector('input[name="reason"]').focus(); return; }
+    const note = $('reportNote').value.trim();
+    const btn = repForm.querySelector('button[type="submit"]');
+    const t = reporting;
+    btn.disabled = true;
+    sayRep('Enviando…');
+    try {
+      await (t.kind === 'name' ? chat.reportName(t.friend.id, reason, note) : chat.reportMessage(t.msg.id, reason, note));
+      closeRep();
+      sayFriend(`Denuncia enviada. La revisaremos pronto.${t.kind === 'message' ? ' Si te sigue molestando, puedes bloquearle en «Perfil».' : ''}`);
+      sound.play('tick');
+    } catch (err) {
+      sayRep(explainChat(err), true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
 
   // ---------- Recomendar un juego desde su ficha ----------
   const rec = $('recDlg');
@@ -219,6 +308,7 @@ export function initFriends({ api, chat, me, catalog, store, sound, tabs, openGa
         <button class="ptab" type="button" role="tab" id="frTabChat" aria-controls="frPanChat" aria-selected="true" data-ftab="Chat">Chat</button>
         <button class="ptab" type="button" role="tab" id="frTabPerfil" aria-controls="frPanPerfil" aria-selected="false" tabindex="-1" data-ftab="Perfil">Perfil</button>
       </div>
+      <p class="acct__msg fr__say" role="status" id="frSay"></p>
       <div class="fr__pan chat" id="frPanChat" role="tabpanel" aria-labelledby="frTabChat"></div>
       <div class="fr__pan fr__profile" id="frPanPerfil" role="tabpanel" aria-labelledby="frTabPerfil" hidden>
       <div class="prof__card fr__card">
@@ -240,6 +330,7 @@ export function initFriends({ api, chat, me, catalog, store, sound, tabs, openGa
         <details class="acct__danger" id="frBlockBox"><summary>Bloquear</summary>
           <p>No podrá enviarte solicitudes ni ver tu perfil. Puedes desbloquearlo en «Bloqueados».</p>
           <button class="btn btn--danger" type="button" data-block-friend>Bloquear a ${name}</button></details>
+        <button class="btn btn--quiet btn--sm fr__report" type="button" data-report-name>Denunciar su nombre</button>
       </div>
       </div>`;
     renderShow();
@@ -258,7 +349,8 @@ export function initFriends({ api, chat, me, catalog, store, sound, tabs, openGa
     if (focus) $(`frTab${which}`).focus();
   }
 
-  const chatUi = initChat({ chat, friends: api, me, store, sound, need, gameOf: id => games.get(String(id)), onReport });
+  const chatUi = initChat({ chat, friends: api, me, store, sound, need, gameOf: id => games.get(String(id)),
+    onReport: (friend, msg) => openReport({ kind: 'message', friend, msg }) });
 
   async function openFriend(id) {
     current = id; fp = null; list = 'fav'; mode = 'ver';
@@ -303,6 +395,7 @@ export function initFriends({ api, chat, me, catalog, store, sound, tabs, openGa
     if (!b || !fp) return;
     if (b.dataset.open) return openGame(b.dataset.open);
     if (b.dataset.ftab) { selectTab(b.dataset.ftab); sound.play('tick'); return; }
+    if (b.matches('[data-report-name]')) return openReport({ kind: 'name', friend: fp });
     if (b.dataset.list || b.dataset.mode) {
       list = b.dataset.list ?? list;
       mode = b.dataset.mode ?? mode;
@@ -353,7 +446,8 @@ export function initFriends({ api, chat, me, catalog, store, sound, tabs, openGa
       render();
       // Sin sesión no se queda nada del último amigo abierto
       current = null; fp = null; games.clear();
-      for (const d of [dlg, $('recDlg')]) if (d?.open) { d.classList.remove('is-open'); d.close(); }
+      for (const d of [dlg, $('recDlg'), rep]) if (d?.open) { d.classList.remove('is-open'); d.close(); }
+      reporting = null;
       $('friendBody').innerHTML = '';
       $('frCode').value = '';
       $('frCode').removeAttribute('aria-invalid');

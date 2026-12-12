@@ -599,7 +599,7 @@ function fakeSupabase(n = 100) {
     profile: { display_name: null, avatar: {}, banner: 'b-cielo', showcase: [], friend_code: 'CK-12345678', coins: 7, items: [], rules_accepted: false, suspended_until: null },
     claimed: false,
     // Amigos (0008): lo que contesta my_friends, perfiles de amigos y recomendaciones
-    friends: { friends: [], incoming: [], outgoing: [], blocked: [] },
+    friends: { friends: [], incoming: [], outgoing: [], blocked: [], notices: [], mod: { moderator: false, needs_2fa: false, pending: 0 } },
     friendProfiles: {},
     messages: [],
   };
@@ -746,6 +746,13 @@ function fakeSupabase(n = 100) {
       return ok(null);
     }
     if (path === 'rpc/mark_read') return ok(null);
+    // Denuncias y avisos (0010)
+    if (path === 'rpc/report_message' || path === 'rpc/report_name') return ok(null);
+    if (path === 'rpc/seen_notice') {
+      if (!fr.notices.some(n => n.id === body?.p_id)) return refuse('no_existe');
+      fr.notices = fr.notices.filter(n => n.id !== body.p_id);
+      return ok(null);
+    }
     if (req.method() !== 'GET') return route.fulfill({ status: path.startsWith('rpc/') ? 200 : 201, headers: cors, contentType: 'application/json', body: path.startsWith('rpc/') ? 'null' : '[]' });
     if (path === 'user_games') return json(account.rows);
     if (path === 'profiles') {
@@ -1267,6 +1274,75 @@ test('chat: older messages load 50 at a time', async () => {
   await ctx.close();
 });
 
+test('report: a message, with a reason and a note; without a reason nothing is sent', async () => {
+  const { fake, ctx, page, errors } = await profilePage({ n: 200, setup: ruled({ messages: [{ id: 1, with: 'u2', mine: false, kind: 'text', body: 'eres un ******', game_id: null, at: '2026-12-11T10:00:00Z' }] }) });
+  await openChat(page);
+  await page.click('#chatList [data-msg="1"] .msg__more');
+  await page.click('#chatList [data-msg="1"] [data-report]');
+  await page.waitForSelector('#reportDlg[open]');
+  assert.match(await page.textContent('#reportWhat'), /eres un \*{6}/);
+  await page.click('#reportForm button[type="submit"]');
+  await page.waitForFunction(() => /Elige un motivo/.test(document.querySelector('#reportForm [role="status"]').textContent));
+  assert.equal(rpcBodies(fake, 'report_message').length, 0);
+  await page.check('#reportForm input[value="acoso"]');
+  await page.fill('#reportNote', 'me insulta');
+  assert.equal(await page.textContent('#reportCount'), '10/200');
+  await page.click('#reportForm button[type="submit"]');
+  await page.waitForFunction(() => !document.querySelector('#reportDlg').open);
+  assert.deepEqual(rpcBodies(fake, 'report_message').at(-1), { p_message: 1, p_reason: 'acoso', p_note: 'me insulta' });
+  assert.match(await page.textContent('#frSay'), /Denuncia enviada/);
+  assert.equal(await page.evaluate(() => document.querySelector('#friendDlg').open), true, 'sigues en el chat');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('report: a friend\'s name, from their profile', async () => {
+  const { fake, ctx, page, errors } = await profilePage({ n: 200, setup: withLeo() });
+  await openLeo(page);
+  await page.click('#frPanPerfil [data-report-name]');
+  await page.waitForSelector('#reportDlg[open]');
+  assert.match(await page.textContent('#reportWhat'), /Leo/);
+  await page.check('#reportForm input[value="otro"]');
+  await page.click('#reportForm button[type="submit"]');
+  await page.waitForFunction(() => !document.querySelector('#reportDlg').open);
+  assert.deepEqual(rpcBodies(fake, 'report_name').at(-1), { p_user: 'u2', p_reason: 'otro', p_note: null });
+  assert.match(await page.textContent('#frSay'), /Denuncia enviada/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('notices: a decision shows in Tu cuenta and in the badge until «Entendido»', async () => {
+  const notice = { id: 7, kind: 'decision', action: 'suspender7', reason: 'acoso', until: '2026-12-19T10:00:00Z', at: '2026-12-12T10:00:00Z' };
+  const { fake, ctx, page, errors } = await profilePage({ setup: a => { a.friends.notices = [notice]; } });
+  await page.waitForSelector('#userBadge:not([hidden])');
+  assert.equal(await page.textContent('#userBadge'), '1');
+  await page.waitForSelector('#acctNotices li');
+  assert.match(await page.textContent('#acctNotices'), /suspendida hasta el 19 dic por insultos o acoso/);
+  assert.equal(await page.getAttribute('#acctNotices a', 'href'), 'normas.html#reclamar');
+  await page.click('#acctNotices [data-seen]');
+  await page.waitForFunction(() => !document.querySelector('#acctNotices li'));
+  assert.deepEqual(rpcBodies(fake, 'seen_notice').at(-1), { p_id: 7 });
+  assert.equal(await page.isHidden('#userBadge'), true);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('moderation link: only moderators see it, with the number of reports waiting', async () => {
+  const { ctx, page, errors } = await profilePage({ setup: a => { a.friends.mod = { moderator: true, needs_2fa: false, pending: 3 }; } });
+  await page.waitForSelector('#modLink:not([hidden])');
+  assert.equal(await page.getAttribute('#modLink', 'href'), 'moderacion.html');
+  assert.match(await page.getAttribute('#modLink', 'aria-label'), /3 denuncias/);
+  await page.click('#tabSeguridad');
+  await page.click('#acctOut');
+  await page.waitForSelector('#acctEmail:not([hidden])');
+  assert.equal(await page.isHidden('#modLink'), true, 'al salir desaparece');
+  assert.deepEqual(errors, []);
+  const guest = await accountPage();
+  assert.equal(await guest.page.isHidden('#modLink'), true);
+  await guest.ctx.close();
+  await ctx.close();
+});
+
 for (const [what, open, button, fn] of [['remove', '#frRemoveBox summary', '[data-remove]', 'remove_friend'], ['block', '#frBlockBox summary', '[data-block-friend]', 'block_user']]) {
   test(`friends: ${what} from the friend window`, async () => {
     const { fake, ctx, page, errors } = await profilePage({ n: 200, setup: withLeo() });
@@ -1586,3 +1662,4 @@ test('each game has its own link: opening it shows the address, the link opens t
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
