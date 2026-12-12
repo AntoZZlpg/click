@@ -735,7 +735,7 @@ dialog { color: var(--ink); }
 .chat__more { align-self: center; }
 .chat__day { align-self: center; margin: 6px 0 2px; }
 .chat__day span { padding: 2px 10px; border-radius: 999px; background: var(--tile); color: var(--ink-2); font-size: var(--fs-xs); font-weight: 800; }
-.msg { display: flex; align-items: flex-start; gap: 2px; max-width: min(82%, 460px); }
+.msg { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 2px; max-width: min(82%, 460px); }
 .msg--mine { align-self: flex-end; flex-direction: row-reverse; }
 .msg--theirs { align-self: flex-start; }
 .msg__main { display: grid; gap: 2px; min-width: 0; }
@@ -764,7 +764,9 @@ dialog { color: var(--ink); }
 .msg__more svg { width: 18px; height: 18px; }
 .msg__more[aria-expanded="true"] { background: var(--tile); color: var(--ink); }
 @media (hover: hover) { .msg__more:hover { background: var(--tile); color: var(--ink); } }
-.msg__acts { align-self: center; }
+.msg__acts { flex-basis: 100%; display: flex; padding: 2px 34px 4px 0; }
+.msg--mine .msg__acts { justify-content: flex-end; }
+.msg--theirs .msg__acts { padding: 2px 0 4px; }
 .msg__acts[hidden] { display: none; }
 .msg__acts .btn--quiet { background: var(--tile); }
 .chat__foot { flex: none; }
@@ -799,6 +801,7 @@ dialog { color: var(--ink); }
 .chat__rules h3 { margin: 0; }
 .chat__rules ul { margin: 0; padding-left: 1.2em; display: grid; gap: 4px; font-weight: 600; }
 .chat__rules p { margin: 0; }
+.chat__rules .acct__msg:empty { display: none; }
 .chat__rules a { color: inherit; font-weight: 800; }
 .chat__locked { font-weight: 700; }
 @media (prefers-reduced-motion: reduce) {
