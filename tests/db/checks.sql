@@ -372,6 +372,80 @@ reset role;
 delete from auth.mfa_factors;
 delete from auth.users where id = '00000000-0000-0000-0000-00000000000d';
 
+-- ---------- Denuncias y moderación ----------
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select send_message('00000000-0000-0000-0000-00000000000b', 'eres un idiota');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select pg_temp.fails('select * from reports', '42501', 'nadie lee las denuncias directamente');
+select pg_temp.fails($q$select report_message((select max(id) from messages where to_id = auth.uid()), 'x', null)$q$, 'motivo', 'motivo que no existe');
+select pg_temp.fails($q$select report_message((select max(id) from messages where to_id = auth.uid()), 'acoso', repeat('a', 201))$q$, 'nota', 'nota de más de 200');
+select report_message((select max(id) from messages where to_id = auth.uid()), 'acoso', 'me insulta');
+select pg_temp.fails($q$select report_message((select max(id) from messages where to_id = auth.uid()), 'acoso', null)$q$, 'ya_denunciado', 'no se denuncia dos veces');
+select report_name('00000000-0000-0000-0000-00000000000a', 'otro', null);
+select pg_temp.fails($q$select report_name('00000000-0000-0000-0000-00000000000a', 'otro', null)$q$, 'ya_denunciado', 'ni el nombre dos veces');
+select pg_temp.fails($q$select report_name('00000000-0000-0000-0000-0000000000ee', 'otro', null)$q$, 'no_existe', 'solo se denuncia a quien conoces');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.fails($q$select report_message((select max(id) from messages where from_id = auth.uid()), 'acoso', null)$q$, 'no_existe', 'solo se denuncia lo que te mandan');
+reset role;
+select pg_temp.ok((select snapshot->'message'->>'body' = 'eres un ******' and jsonb_array_length(snapshot->'context') between 1 and 10
+  and snapshot->'target'->>'name' = 'Ana' and note = 'me insulta' from reports where kind = 'message'), 'la denuncia guarda el mensaje, lo de alrededor y el nombre');
+select id as rep_msg from reports where kind = 'message' \gset
+select id as rep_name from reports where kind = 'name' \gset
+insert into moderators values ('00000000-0000-0000-0000-00000000000a');
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+set request.jwt.claims = '{"aal":"aal1"}';
+select pg_temp.fails('select mod_queue()', 'no_moderador', 'sin el segundo paso no se modera');
+select pg_temp.ok((select m->>'moderator' = 'true' and m->>'needs_2fa' = 'true' and m->>'pending' = '0' from (select my_friends()->'mod' m) x),
+  'el moderador sin segundo paso sabe que lo necesita');
+set request.jwt.claims = '{"aal":"aal2"}';
+select pg_temp.ok((select m->>'needs_2fa' = 'false' and m->>'pending' = '2' from (select my_friends()->'mod' m) x), 'con aal2 ve cuántas hay');
+select pg_temp.ok((select jsonb_array_length(q) = 2 and q->0->>'kind' = 'message' and q->0->'target'->>'name' = 'Ana'
+  and (q->0->>'others')::int = 1 and not q->0 ? 'reporter' from mod_queue() q), 'la cola: la más antigua primero, sin decir quién denuncia');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select pg_temp.fails('select mod_queue()', 'no_moderador', 'quien no modera no ve la cola');
+select pg_temp.ok((select my_friends()->'mod'->>'moderator' = 'false'), 'ni sale como moderador');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.fails(format('select mod_resolve(%s, %L, %L)', :rep_msg, 'zzz', 'acoso'), 'accion', 'acción que no existe');
+select pg_temp.fails(format('select mod_resolve(%s, %L, %L)', :rep_msg, 'borrar', 'zzz'), 'motivo', 'motivo de moderación que no existe');
+select pg_temp.fails(format('select mod_resolve(%s, %L, %L)', :rep_name, 'borrar', 'acoso'), 'accion', 'un nombre no se borra como un mensaje');
+select mod_resolve(:rep_msg, 'borrar', 'acoso');
+reset role;
+select pg_temp.ok((select deleted_at is not null and body is null from messages where id = (select message_id from reports where id = :rep_msg)), 'borrar quita el mensaje');
+select pg_temp.ok((select count(*) = 1 from moderation_log where action = 'borrar' and target = '00000000-0000-0000-0000-00000000000a' and reason = 'acoso'), 'la decisión queda apuntada');
+select pg_temp.ok((select count(*) = 1 from notices where user_id = '00000000-0000-0000-0000-00000000000a' and kind = 'decision' and action = 'borrar'), 'el afectado recibe un aviso');
+select pg_temp.ok((select count(*) = 1 from notices where user_id = '00000000-0000-0000-0000-00000000000b' and kind = 'report_done'), 'quien denunció sabe que se revisó');
+set role authenticated;
+select pg_temp.fails(format('select mod_resolve(%s, %L, %L)', :rep_msg, 'borrar', 'acoso'), 'no_existe', 'una denuncia se resuelve una vez');
+select mod_resolve(:rep_name, 'suspender7', 'acoso');
+reset role;
+select pg_temp.ok((select suspended_until between now() + interval '6 days 23 hours' and now() + interval '7 days 1 hour' from profiles where id = '00000000-0000-0000-0000-00000000000a'), 'suspender 7 días');
+set role authenticated;
+select pg_temp.ok((select n->0->>'action' = 'suspender7' and n->0->>'until' is not null and jsonb_array_length(n) = 2
+  from (select my_friends()->'notices' n) x), 'el aviso dice hasta cuándo');
+select mod_lift('00000000-0000-0000-0000-00000000000a', 'revision');
+reset role;
+select pg_temp.ok((select suspended_until is null from profiles where id = '00000000-0000-0000-0000-00000000000a'), 'se puede levantar la suspensión');
+select id as notice_a from notices where user_id = '00000000-0000-0000-0000-00000000000a' order by id limit 1 \gset
+select id as notice_last from notices where user_id = '00000000-0000-0000-0000-00000000000a' order by id desc limit 1 \gset
+set role authenticated;
+select seen_notice(:notice_a);
+select pg_temp.ok((select jsonb_array_length(my_friends()->'notices') = 2), 'un aviso visto deja de salir');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select pg_temp.fails(format('select seen_notice(%s)', :notice_last), 'no_existe', 'no se tocan los avisos de otro');
+-- Como mucho 20 denuncias al día
+reset role;
+insert into reports (reporter, target, kind, reason, snapshot, status)
+  select '00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-00000000000a', 'name', 'spam', '{}', 'resolved' from generate_series(1, 18);
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select send_message('00000000-0000-0000-0000-00000000000b', 'otra cosa');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select pg_temp.fails($q$select report_message((select max(id) from messages where to_id = auth.uid()), 'spam', null)$q$, 'muchas_denuncias', 'como mucho 20 denuncias al día');
+set request.jwt.claims = '';
+reset role;
+
 -- Búsqueda: sin tildes, con palabras sueltas y con alguna errata
 select pg_temp.ok((select title from search_games('pokemon') limit 1) = 'Pokémon Scarlet', 'pokemon encuentra Pokémon');
 select pg_temp.ok((select title from search_games('zelda tears') limit 1) = 'The Legend of Zelda: Tears of the Kingdom', 'varias palabras');
@@ -394,10 +468,12 @@ select public.delete_my_account();
 reset role;
 select pg_temp.ok((select count(*) = 1 from auth.users), 'B borró su cuenta y la de A sigue');
 select pg_temp.ok((select count(*) = 0 from friendships) and (select count(*) = 0 from messages), 'y con ella sus amistades y sus mensajes');
+select pg_temp.ok((select count(*) = 0 from reports) and (select count(*) = 0 from notices where user_id = '00000000-0000-0000-0000-00000000000b'), 'y sus denuncias y avisos');
 -- Borrar la cuenta borra sus datos
 delete from auth.users where id = '00000000-0000-0000-0000-00000000000a';
 select pg_temp.ok((select count(*) = 0 from user_games), 'al borrar la cuenta se borra su lista');
 select pg_temp.ok((select count(*) = 0 from profiles), 'y su perfil');
+select pg_temp.ok((select count(*) = 0 from moderation_log) and (select count(*) = 0 from moderators), 'y lo apuntado sobre ella');
 -- El estado del importador es solo para el servidor
 select pg_temp.ok((select after_id = 0 and since is null from import_state where id = 1), 'el importador empieza desde cero');
 do $$ declare n int; begin
