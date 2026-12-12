@@ -75,7 +75,7 @@ const REASON_TEXT = {
   acoso: 'insultos o acoso', sexual: 'contenido sexual', datos: 'pedir datos personales o quedar',
   spam: 'spam', otro: 'no cumplir las normas', nombre: 'un nombre inapropiado',
 };
-const day = d => new Date(d).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' }).replace('.', '');
+export const day = d => new Date(d).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' }).replace('.', '');
 const APPEAL = ' Si crees que es un error, escríbenos.';
 
 /** El texto de un aviso para quien lo recibe. */

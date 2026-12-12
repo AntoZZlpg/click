@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moderación · CLICK!</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/app.css">
+<script>
+  (function () {
+    var t = null;
+    try { t = JSON.parse(localStorage.getItem('click.theme')); } catch (e) {}
+    if (t !== 'dark' && t !== 'light') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
+</head>
+<body>
+<main class="mod">
+  <a class="mod__back" href="./"><span class="mod__mark" aria-hidden="true"><i></i><i></i></span> Volver a CLICK!</a>
+  <h1>Moderación</h1>
+  <p class="mod__state" id="modState" role="status">Cargando…</p>
+  <p class="mod__count" id="modCount" role="status" hidden></p>
+  <div class="mod__queue" id="modQueue"></div>
+</main>
+<script type="module" src="js/moderacion.js"></script>
+</body>
+</html>

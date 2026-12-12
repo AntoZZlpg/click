@@ -602,6 +602,7 @@ function fakeSupabase(n = 100) {
     friends: { friends: [], incoming: [], outgoing: [], blocked: [], notices: [], mod: { moderator: false, needs_2fa: false, pending: 0 } },
     friendProfiles: {},
     messages: [],
+    modQueue: [], // denuncias que ve quien modera (mod_queue)
   };
   const handler = async route => {
     const u = new URL(route.request().url());
@@ -751,6 +752,20 @@ function fakeSupabase(n = 100) {
     if (path === 'rpc/seen_notice') {
       if (!fr.notices.some(n => n.id === body?.p_id)) return refuse('no_existe');
       fr.notices = fr.notices.filter(n => n.id !== body.p_id);
+      return ok(null);
+    }
+    // Moderación (0010)
+    if (path === 'rpc/mod_queue') return fr.mod?.moderator && !fr.mod.needs_2fa ? ok(account.modQueue) : refuse('no_moderador');
+    if (path === 'rpc/mod_resolve') {
+      if (!account.modQueue.some(r => r.id === body?.p_report)) return refuse('no_existe');
+      account.modQueue = account.modQueue.filter(r => r.id !== body.p_report);
+      fr.mod.pending = account.modQueue.length;
+      return ok(null);
+    }
+    if (path === 'rpc/mod_lift') {
+      const hit = account.modQueue.filter(r => r.target.id === body?.p_user && r.target.suspended_until);
+      if (!hit.length) return refuse('no_existe');
+      for (const r of hit) r.target.suspended_until = null;
       return ok(null);
     }
     if (req.method() !== 'GET') return route.fulfill({ status: path.startsWith('rpc/') ? 200 : 201, headers: cors, contentType: 'application/json', body: path.startsWith('rpc/') ? 'null' : '[]' });
@@ -1663,3 +1678,127 @@ test('each game has its own link: opening it shows the address, the link opens t
   await ctx.close();
 });
 
+// ---------- Página de moderación ----------
+const MSG_REPORT = () => ({
+  id: 41, kind: 'message', reason: 'acoso', note: 'me insulta siempre', created_at: '2026-12-12T09:00:00Z',
+  snapshot: {
+    message: { id: 9, from: 'u2', body: 'eres un ******', kind: 'text', game_id: null, at: '2026-12-12T08:59:00Z' },
+    context: [
+      { id: 8, mine_reporter: true, body: 'hola, ¿jugamos?', kind: 'text', game_id: null, deleted: false, at: '2026-12-12T08:58:00Z' },
+      { id: 10, mine_reporter: false, body: null, kind: 'game', game_id: 5003, deleted: false, at: '2026-12-12T09:00:00Z' },
+    ],
+    target: { name: 'Leo', code: 'CK-22222222' },
+  },
+  target: { id: 'u2', name: 'Leo', code: 'CK-22222222', avatar: {}, suspended_until: null },
+  history: [{ action: 'avisar', reason: 'acoso', at: '2026-12-01T10:00:00Z' }],
+  others: 2,
+});
+const NAME_REPORT = () => ({
+  id: 42, kind: 'name', reason: 'otro', note: null, created_at: '2026-12-12T09:30:00Z',
+  snapshot: { target: { name: 'Pepe Feo', code: 'CK-33333333' } },
+  target: { id: 'u3', name: 'Pepe Feo', code: 'CK-33333333', avatar: {}, suspended_until: '2026-12-19T09:00:00Z' },
+  history: [], others: 0,
+});
+const MODERATOR = a => { a.friends.mod = { moderator: true, needs_2fa: false, pending: 2 }; a.modQueue = [MSG_REPORT(), NAME_REPORT()]; };
+async function modPage(setup) {
+  const r = await profilePage({ setup });
+  await r.page.goto(ORIGIN + '/moderacion.html');
+  return r;
+}
+
+test('moderation: a guest is told to sign in', async () => {
+  const fake = fakeSupabase(10);
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  await serve(ctx, { supabase: fake.handler });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto(ORIGIN + '/moderacion.html');
+  await page.waitForFunction(() => /Entra en tu cuenta/.test(document.querySelector('#modState').textContent));
+  assert.equal(await page.getAttribute('#modState a', 'href'), './');
+  assert.equal(rpcBodies(fake, 'mod_queue').length, 0);
+  assert.equal(await page.locator('#modQueue article').count(), 0);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('moderation: someone who does not moderate is told so', async () => {
+  const { fake, ctx, page, errors } = await modPage();
+  await page.waitForFunction(() => /solo para moderación/.test(document.querySelector('#modState').textContent));
+  assert.equal(rpcBodies(fake, 'mod_queue').length, 0);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('moderation: a moderator without aal2 is told to turn on 2FA', async () => {
+  const { fake, ctx, page, errors } = await modPage(a => { MODERATOR(a); a.friends.mod.needs_2fa = true; });
+  await page.waitForFunction(() => /Activa la verificación en dos pasos/.test(document.querySelector('#modState').textContent));
+  assert.equal(rpcBodies(fake, 'mod_queue').length, 0);
+  assert.equal(await page.locator('#modQueue article').count(), 0);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('moderation: the queue shows context; resolving one sends mod_resolve and removes it', async () => {
+  const { fake, ctx, page, errors } = await modPage(MODERATOR);
+  await page.waitForSelector('#modQueue article[data-report="41"]');
+  assert.equal(await page.locator('#modQueue article[data-report]').count(), 2);
+  assert.match(await page.textContent('#modCount'), /2 denuncias/);
+  const a = page.locator('article[data-report="41"]');
+  const text = await a.textContent();
+  assert.match(text, /Insultos o acoso/);
+  assert.match(text, /me insulta siempre/);
+  assert.match(text, /Leo/);
+  assert.match(text, /CK-22222222/);
+  assert.match(text, /2 denuncias más de esta persona/);
+  assert.match(text, /Aviso/, 'el historial');
+  // El mensaje denunciado, marcado y en su sitio entre los de antes y después
+  const lines = await a.locator('.mod__ctx li').allTextContents();
+  assert.equal(lines.length, 3);
+  assert.match(lines[0], /hola, ¿jugamos\?/);
+  assert.match(lines[1], /eres un \*{6}/);
+  assert.match(lines[2], /recomienda un juego/i);
+  assert.equal(await a.locator('.mod__ctx li.is-reported').count(), 1);
+  assert.match(await a.locator('.mod__ctx li.is-reported').textContent(), /eres un/);
+  // Sin elegir qué hacer no se manda nada
+  await a.locator('button[type="submit"]').click();
+  await page.waitForFunction(() => /Elige qué hacer/.test(document.querySelector('article[data-report="41"] [role="status"]').textContent));
+  assert.equal(rpcBodies(fake, 'mod_resolve').length, 0);
+  // Borrar el mensaje no tiene sentido en una denuncia de nombre
+  assert.equal(await page.locator('article[data-report="42"] select[name="action"] option[value="borrar"]').count(), 0);
+  assert.equal(await page.inputValue('article[data-report="42"] select[name="reason"]'), 'nombre');
+  assert.equal(await a.locator('select[name="reason"]').inputValue(), 'acoso');
+  await a.locator('select[name="action"]').selectOption('borrar');
+  await a.locator('button[type="submit"]').click();
+  await page.waitForSelector('article[data-report="41"]', { state: 'detached' });
+  assert.deepEqual(rpcBodies(fake, 'mod_resolve').at(-1), { p_report: 41, p_action: 'borrar', p_reason: 'acoso' });
+  assert.match(await page.textContent('#modCount'), /1 denuncia\b/);
+  // Suspender para siempre pide confirmación
+  const b = page.locator('article[data-report="42"]');
+  await b.locator('select[name="action"]').selectOption('suspender');
+  await b.locator('button[type="submit"]').click();
+  await b.locator('[data-confirm]').waitFor();
+  assert.match(await b.textContent(), /¿Seguro\?/);
+  assert.equal(rpcBodies(fake, 'mod_resolve').length, 1);
+  await b.locator('[data-confirm]').click();
+  await page.waitForSelector('article[data-report="42"]', { state: 'detached' });
+  assert.deepEqual(rpcBodies(fake, 'mod_resolve').at(-1), { p_report: 42, p_action: 'suspender', p_reason: 'nombre' });
+  await page.waitForFunction(() => /No hay denuncias/.test(document.querySelector('#modCount').textContent));
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('moderation: lift a suspension', async () => {
+  const { fake, ctx, page, errors } = await modPage(MODERATOR);
+  await page.waitForSelector('article[data-report="42"]');
+  assert.equal(await page.locator('article[data-report="41"] [data-lift]').count(), 0, 'Leo no está suspendido');
+  const b = page.locator('article[data-report="42"]');
+  assert.match(await b.textContent(), /Suspendido hasta el 19 dic/);
+  await b.locator('[data-lift]').click();
+  await page.waitForFunction(() => !document.querySelector('article[data-report="42"] [data-lift]'));
+  assert.deepEqual(rpcBodies(fake, 'mod_lift').at(-1), { p_user: 'u3', p_reason: 'revision' });
+  assert.doesNotMatch(await b.textContent(), /Suspendido hasta/);
+  assert.match(await b.textContent(), /Suspensión levantada/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
