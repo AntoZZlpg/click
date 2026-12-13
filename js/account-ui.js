@@ -5,6 +5,7 @@ import { createSync, supabaseApi } from './account.js';
 import { profileApi } from './profile.js';
 import { friendsApi } from './friends.js';
 import { createCaptcha } from './turnstile.js';
+import { SITE_HOST } from './config.js';
 
 const LIB = 'vendor/supabase-2.120.0.js';
 const $ = id => document.getElementById(id);
@@ -24,6 +25,7 @@ function loadLib() {
 
 const AUTH_ERRORS = [
   [/captcha-load/, 'No se pudo cargar la comprobación antibots. Desactiva el bloqueador de anuncios para esta web o prueba en otro navegador.'],
+  [/captcha-domain/, `Desde esta dirección no se puede entrar. Abre la web en ${SITE_HOST} y entra desde allí.`],
   [/captcha/i, 'La comprobación antibots ha fallado. Vuelve a probar.'],
   [/mfa_verification_failed|totp/i, 'Ese código no vale. Mira la app y escribe el que sale ahora.'],
   [/aal2|insufficient_aal/i, 'Para esto tienes que haber entrado con el código de la app. Cierra sesión y vuelve a entrar.'],

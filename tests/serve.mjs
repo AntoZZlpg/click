@@ -10,6 +10,10 @@ const FAKE_TURNSTILE = `(() => { let n = 0, opts = null;
   const give = () => setTimeout(() => opts && opts.callback('tok-' + (++n)), 20);
   window.turnstile = { render(el, o) { opts = o; window.__tsOpts = o; give(); return 'w1'; }, reset() { give(); }, remove() {} };
 })();`;
+// Antibots que rechaza esta dirección, como hace Cloudflare con un dominio que no está en la lista (110200)
+const DOMAIN_TURNSTILE = `(() => { let opts = null;
+  window.turnstile = { render(el, o) { opts = o; setTimeout(() => o['error-callback']('110200'), 20); return 'w1'; }, reset() { setTimeout(() => opts['error-callback']('110200'), 20); }, remove() {} };
+})();`;
 export async function serve(context, { supabase, turnstile = 'ok' } = {}) {
   await context.route(`${ORIGIN}/**`, async route => {
     let path = new URL(route.request().url()).pathname;
@@ -24,6 +28,6 @@ export async function serve(context, { supabase, turnstile = 'ok' } = {}) {
   // Catálogo: sin red se corta (la web usa sus 70 juegos); una prueba puede dar su propio servidor falso.
   await context.route(/\.supabase\.co\//, r => (supabase ? supabase(r) : r.abort()));
   // Antibots: por defecto el falso ('ok'); una prueba puede pedir que falle al cargar ('fail')
-  await context.route(/challenges\.cloudflare\.com\//, r => (turnstile === 'ok' ? r.fulfill({ status: 200, contentType: 'text/javascript', body: FAKE_TURNSTILE }) : r.abort()));
+  await context.route(/challenges\.cloudflare\.com\//, r => (turnstile === 'fail' ? r.abort() : r.fulfill({ status: 200, contentType: 'text/javascript', body: turnstile === 'domain' ? DOMAIN_TURNSTILE : FAKE_TURNSTILE })));
   await context.route(/images\.igdb\.com/, r => r.fulfill({ status: 404, body: '' }));
 }

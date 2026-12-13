@@ -1510,6 +1510,14 @@ test('account: if the anti-bot check cannot load, it says why and the form still
   await ctx.close();
 });
 
+test('account: on an address Cloudflare does not allow, it says which address to use', async () => {
+  const { fake, ctx, page } = await accountPage({ turnstile: 'domain' });
+  await page.click('#acctEmail button[type="submit"]');
+  await page.waitForFunction(() => /click-psi-eight\.vercel\.app/.test(document.querySelector('#acctEmail [role="status"]').textContent));
+  assert.equal(fake.writes.filter(w => w.path === '/auth/v1/otp').length, 0);
+  await ctx.close();
+});
+
 test('account: without an anti-bot key nothing is loaded from Cloudflare', async () => {
   const { fake, ctx, page, asked } = await accountPage({ key: '' });
   await page.click('#acctEmail button[type="submit"]');
