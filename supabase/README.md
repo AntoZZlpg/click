@@ -43,7 +43,7 @@ $$);
 ```
 
 ## Copia de seguridad semanal (`.github/workflows/copia-seguridad.yml`)
-Cada domingo GitHub hace `scripts/backup.sh`: estructura y datos de `public` y `auth`, cifrados con AES-256.
+Desactivada por ahora: solo se lanza a mano (para que sea cada domingo, ver el comentario del archivo). GitHub hace `scripts/backup.sh`: estructura y datos de `public` y `auth`, cifrados con AES-256.
 Queda 90 días en Actions → «Copia de seguridad» → la ejecución → Artifacts. También se puede lanzar a mano (Run workflow).
 Secretos de GitHub: `SUPABASE_DB_URL` (Supabase → Connect → Session pooler) y `BACKUP_PASSPHRASE`.
 

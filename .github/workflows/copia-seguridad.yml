@@ -5,9 +5,11 @@
 #   BACKUP_PASSPHRASE: contraseña larga para cifrar. Guárdala también fuera de GitHub: sin ella no hay copia.
 name: Copia de seguridad
 
+# Ahora solo se lanza a mano (Actions → Copia de seguridad → Run workflow).
+# Para hacerla cada domingo, añade debajo de «on:»:
+#   schedule:
+#     - cron: '23 3 * * 0'   # domingos, 03:23 UTC
 on:
-  schedule:
-    - cron: '23 3 * * 0'   # domingos, 03:23 UTC
   workflow_dispatch:
 
 permissions:
