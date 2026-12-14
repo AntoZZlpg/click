@@ -24,5 +24,23 @@ select cron.schedule('importar-igdb', '17 4 * * 1', $$
 $$);
 ```
 
+## Aviso de denuncias por correo (`functions/avisar-denuncias/`)
+Cada 5 minutos pg_cron mira `report_mail_wanted()` y, solo si hay denuncias nuevas y hace 15 minutos o más
+del último correo, llama a la función. Esta manda a quien está en `moderators` cuántas hay (nunca el contenido).
+- `BREVO_API_KEY`: clave de API de Brevo (Brevo → SMTP & API → API keys). La pone el dueño en Secrets.
+- `MAIL_FROM`: el mismo remitente verificado que usan los correos de acceso.
+- `NOTIFY_SECRET`: contraseña aleatoria; la misma va en Vault como `notify_secret` para pg_cron.
+
+```sql
+select cron.schedule('avisar-denuncias', '*/5 * * * *', $$
+  select net.http_post(
+    url := 'https://<proyecto>.supabase.co/functions/v1/avisar-denuncias',
+    headers := jsonb_build_object('x-notify-secret',
+      (select decrypted_secret from vault.decrypted_secrets where name = 'notify_secret')),
+    body := '{}'::jsonb)
+  where public.report_mail_wanted()
+$$);
+```
+
 ## Pruebas
 `npm test` aplica las migraciones en un Postgres local (si lo hay) y comprueba los permisos.

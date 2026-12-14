@@ -502,4 +502,39 @@ select pg_temp.ok((select array_agg(id) = '{401,402,403,407,404}' from featured_
 select pg_temp.ok((select count(*) = 2 from featured_games(2, '2026-12-10')), 'portada: respeta el número pedido');
 reset role;
 
+-- ---------- Aviso por correo de denuncias nuevas (solo el número, nunca el contenido) ----------
+delete from reports;
+delete from moderators;
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000e1', 'mod@ejemplo.test'),
+  ('00000000-0000-0000-0000-0000000000e2', 'e2@ejemplo.test'), ('00000000-0000-0000-0000-0000000000e3', 'e3@ejemplo.test');
+insert into moderators values ('00000000-0000-0000-0000-0000000000e1');
+update report_mail set last_at = now() - interval '1 hour';
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.fails($q$select report_mail_due()$q$, '42501', 'desde la web nadie pide el aviso de denuncias');
+select pg_temp.fails($q$select report_mail_undo(now())$q$, '42501', 'desde la web nadie deshace el aviso');
+select pg_temp.fails($q$select report_mail_wanted()$q$, '42501', 'desde la web nadie pregunta por el aviso');
+select pg_temp.fails($q$select * from report_mail$q$, '42501', 'desde la web nadie lee cuándo fue el último aviso');
+reset role;
+set role service_role;
+select pg_temp.ok(not report_mail_wanted() and report_mail_due() is null, 'sin denuncias nuevas no hay correo');
+reset role;
+insert into reports (reporter, target, kind, reason, snapshot, status, created_at) values
+  ('00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000e3', 'name', 'otro', '{}', 'pending', now() - interval '30 minutes'),
+  ('00000000-0000-0000-0000-0000000000e3', '00000000-0000-0000-0000-0000000000e2', 'name', 'otro', '{}', 'pending', now() - interval '2 hours'),
+  ('00000000-0000-0000-0000-0000000000e3', '00000000-0000-0000-0000-0000000000e2', 'name', 'acoso', '{}', 'resolved', now() - interval '20 minutes');
+set role service_role;
+select pg_temp.ok(report_mail_wanted(), 'una denuncia nueva pide correo');
+create temp table due as select report_mail_due() d;
+select pg_temp.ok((select d->>'new' = '1' and d->>'pending' = '2' and d->'to' = '["mod@ejemplo.test"]' and d ? 'since'
+                     and not d::text ~ 'otro|acoso' from due), 'el aviso cuenta las nuevas y las pendientes, va a moderación y no lleva el contenido');
+select pg_temp.ok(not report_mail_wanted() and report_mail_due() is null, 'como mucho un correo cada 15 minutos');
+select report_mail_undo((select (d->>'since')::timestamptz from due));
+select pg_temp.ok(report_mail_wanted(), 'si el correo no sale, se vuelve a intentar');
+reset role;
+update report_mail set last_at = now() - interval '16 minutes';
+set role service_role;
+select pg_temp.ok(not report_mail_wanted(), 'las denuncias ya avisadas no vuelven a avisar');
+reset role;
+
 select 'todo bien' as resultado;
