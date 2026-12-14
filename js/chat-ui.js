@@ -11,6 +11,10 @@ const SEND = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11.2 20.
 const DOTS = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg>';
 
 const sameDay = (a, b) => a.toDateString() === b.toDateString();
+const GROUP = 5 * 60e3; // mensajes seguidos de la misma persona en menos de 5 minutos van juntos
+// Para empezar a hablar: solo rellenan la caja, no envían nada
+const STARTERS = ['¡Hola! 👋', '¿A qué estás jugando?', '¿Jugamos luego?'];
+const NEAR = 400;     // a partir de aquí se enseña cuánto queda (máximo 500)
 function dayLabel(at) {
   const d = new Date(at);
   const now = new Date();
@@ -48,6 +52,9 @@ export function initChat({ chat, friends, me, store, sound, need, gameOf, onRepo
   let timer = null;
   let pickList = 'fav';
   let busy = false;
+  let pinned = true;      // la lista está abajo del todo: lo nuevo se ve sin mover nada
+  let unseen = 0;         // mensajes nuevos que han llegado mientras leías más arriba
+  const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { if (pinned) toBottom(); }) : null;
 
   const name = () => esc(nameOf(friend));
   const add = list => { for (const m of list ?? []) items.set(m.id, m); };
@@ -70,7 +77,21 @@ export function initChat({ chat, friends, me, store, sound, need, gameOf, onRepo
     }
   }
 
-  function msgHTML(m) {
+  function toBottom(smooth = false) {
+    const list = $('chatList');
+    if (!list) return;
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'off';
+    list.scrollTo({ top: list.scrollHeight, behavior: smooth && !reduce ? 'smooth' : 'auto' });
+  }
+  function showNew() {
+    const b = $('chatNew');
+    if (!b) return;
+    b.hidden = !unseen;
+    b.textContent = unseen === 1 ? '1 mensaje nuevo' : `${unseen} mensajes nuevos`;
+  }
+  const canWrite = () => !!state && state.rules && !state.held && !suspended(state.until);
+
+  function msgHTML(m, { cont = false, end = true, seen = false } = {}) {
     let inner;
     if (m.deleted) inner = '<p class="msg__bubble msg__bubble--gone">Mensaje borrado</p>';
     else if (m.kind === 'game') {
@@ -83,8 +104,9 @@ export function initChat({ chat, friends, me, store, sound, need, gameOf, onRepo
       : m.mine ? '<button class="btn btn--quiet btn--sm" type="button" data-del>Borrar mensaje</button>'
         : onReport ? '<button class="btn btn--quiet btn--sm" type="button" data-report>Denunciar</button>' : '';
     const open = menu === m.id;
-    return `<li class="msg msg--${m.mine ? 'mine' : 'theirs'}" data-msg="${m.id}">
-      <div class="msg__main">${inner}<time class="msg__meta" datetime="${esc(m.at)}">${timeOf(m.at)}</time></div>
+    const time = `<time class="msg__meta${end ? '' : ' sr-only'}" datetime="${esc(m.at)}">${timeOf(m.at)}</time>`;
+    return `<li class="msg msg--${m.mine ? 'mine' : 'theirs'}${cont ? ' msg--cont' : ''}${end ? ' msg--end' : ''}" data-msg="${m.id}">
+      <div class="msg__main">${inner}${time}${seen ? '<span class="msg__seen">Visto</span>' : ''}</div>
       ${acts ? `<button class="msg__more" type="button" aria-expanded="${open}" aria-label="Opciones del mensaje">${DOTS}</button>
         <div class="msg__acts"${open ? '' : ' hidden'}>${acts}</div>` : ''}</li>`;
   }
@@ -94,19 +116,24 @@ export function initChat({ chat, friends, me, store, sound, need, gameOf, onRepo
     const list = $('chatList');
     if (!list) return;
     const fromBottom = list.scrollHeight - list.scrollTop;
-    const near = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
     const rows = sorted();
     let html = more ? '<li class="chat__more"><button class="btn btn--quiet btn--sm" type="button" id="chatMore">Ver mensajes anteriores</button></li>' : '';
-    if (!rows.length) html += `<li class="chat__empty">Todavía no os habéis escrito. Saluda a ${name()} o recomiéndale un juego.</li>`;
+    if (!rows.length) {
+      html += `<li class="chat__empty"><p>Todavía no os habéis escrito. Saluda a ${name()} o recomiéndale un juego.</p>${canWrite()
+        ? `<div class="chat__starters">${STARTERS.map(t => `<button class="chip" type="button" data-starter>${esc(t)}</button>`).join('')}</div>` : ''}</li>`;
+    }
+    const seenId = Math.max(-1, ...rows.filter(m => m.mine && m.read && !m.deleted).map(m => m.id));
+    const together = (a, b) => !!a && !!b && a.mine === b.mine && dayLabel(a.at) === dayLabel(b.at)
+      && Math.abs(new Date(b.at) - new Date(a.at)) < GROUP;
     let last = '';
-    for (const m of rows) {
+    rows.forEach((m, i) => {
       const d = dayLabel(m.at);
       if (d !== last) { html += `<li class="chat__day"><span>${esc(d)}</span></li>`; last = d; }
-      html += msgHTML(m);
-    }
+      html += msgHTML(m, { cont: together(rows[i - 1], m), end: !together(m, rows[i + 1]), seen: m.id === seenId });
+    });
     list.innerHTML = html;
     if (keep) list.scrollTop = list.scrollHeight - fromBottom;
-    else if (stick || near) list.scrollTop = list.scrollHeight;
+    else if (stick || pinned) { toBottom(); pinned = true; }
   }
 
   function renderFoot() {
@@ -179,6 +206,7 @@ export function initChat({ chat, friends, me, store, sound, need, gameOf, onRepo
     ta.style.height = 'auto';
     ta.style.height = `${Math.min(ta.scrollHeight, 140)}px`;
     $('chatCount').textContent = `${ta.value.length}/500`;
+    $('chatCount').classList.toggle('is-near', ta.value.length >= NEAR);
   }
 
   async function send() {
@@ -286,12 +314,22 @@ export function initChat({ chat, friends, me, store, sound, need, gameOf, onRepo
     const b = e.target.closest('button');
     if (!b) return;
     if (b.id === 'chatMore') return older(b);
+    if (b.id === 'chatNew') { unseen = 0; showNew(); pinned = true; return toBottom(true); }
+    if (b.matches('[data-starter]')) {
+      const ta = $('chatText');
+      if (!ta) return;
+      ta.value = b.textContent;
+      autosize();
+      ta.focus();
+      return;
+    }
     if (b.matches('[data-accept-rules]')) {
       b.disabled = true;
       try {
         await chat.acceptRules();
         state = { ...state, rules: true };
         renderFoot();
+        renderList();
         $('chatText')?.focus();
         sound.play('tick');
       } catch (err) {
@@ -342,6 +380,9 @@ export function initChat({ chat, friends, me, store, sound, need, gameOf, onRepo
     items = new Map();
     menu = null;
     busy = false;
+    unseen = 0;
+    pinned = true;
+    resize?.disconnect();
   }
 
   return {
@@ -350,17 +391,26 @@ export function initChat({ chat, friends, me, store, sound, need, gameOf, onRepo
       close();
       friend = f;
       const t = token;
-      panel.innerHTML = `<ol class="chat__list" id="chatList" aria-label="Mensajes con ${name()}"><li class="fr__loading">Cargando…</li></ol>
+      panel.innerHTML = `<div class="chat__view">
+          <ol class="chat__list" id="chatList" aria-label="Mensajes con ${name()}"><li class="fr__loading">Cargando…</li></ol>
+          <button class="chat__new" id="chatNew" type="button" hidden></button>
+        </div>
         <p class="sr-only" role="status" id="chatLive"></p>
         <div class="chat__foot" id="chatFoot"></div>`;
+      const list = $('chatList');
+      list.addEventListener('scroll', () => {
+        pinned = list.scrollHeight - list.scrollTop - list.clientHeight < 24;
+        if (pinned && unseen) { unseen = 0; showNew(); }
+      }, { passive: true });
+      resize?.observe(list);
       try {
         const [page] = await Promise.all([chat.page(f.id), state ? null : loadMe()]);
         await need(page.filter(m => m.kind === 'game' && !m.deleted).map(m => m.game_id));
         if (t !== token) return;
         add(page);
         more = page.length >= PAGE;
-        renderList({ stick: true });
         renderFoot();
+        renderList({ stick: true });
       } catch (err) {
         if (t !== token) return;
         $('chatList').innerHTML = `<li class="fr__none">${esc(explainChat(err))}</li>`;
@@ -379,7 +429,9 @@ export function initChat({ chat, friends, me, store, sound, need, gameOf, onRepo
         if (m.kind === 'game' && !m.deleted) await need([m.game_id]);
         if (t !== token || items.has(m.id)) return;
         add([m]);
+        const wasPinned = pinned;
         renderList();
+        if (!wasPinned) { unseen++; showNew(); }
         $('chatLive').textContent = `${nameOf(friend)}: ${m.kind === 'game' ? `te recomienda ${gameOf(m.game_id)?.title ?? 'un juego'}` : m.body}`;
         sound.play('pop');
         chat.read(friend.id).catch(err => console.warn(err));
@@ -388,9 +440,14 @@ export function initChat({ chat, friends, me, store, sound, need, gameOf, onRepo
     },
     /** Un mensaje que ha cambiado (lo ha borrado quien lo mandó). */
     changed(row) {
-      if (!friend || row?.from_id !== friend.id || !row.deleted_at || !items.has(row.id)) return;
-      items.set(row.id, fromRow(row));
-      renderList();
+      if (!friend || !items.has(row?.id)) return;
+      if (row.from_id === friend.id && row.deleted_at) {
+        items.set(row.id, fromRow(row));
+        renderList();
+      } else if (row.to_id === friend.id && row.read_at && !items.get(row.id).read) {
+        items.set(row.id, { ...items.get(row.id), read: true });
+        renderList();
+      }
     },
     reset() {
       close();

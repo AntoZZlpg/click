@@ -739,6 +739,14 @@ set role authenticated;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b1';
 select pg_temp.ok((select send_message('00000000-0000-0000-0000-0000000000b2', 'ya puedo')->>'body' = 'ya puedo'), 'y se puede escribir otra vez');
 select pg_temp.ok((select not (my_profile()->>'chat_held')::boolean), 'y su perfil ya no dice que esté en pausa');
+-- «Visto»: mis mensajes dicen si el otro ya los ha leído; los suyos no lo dicen
+select pg_temp.ok((select (r->>'read')::boolean = false from send_message('00000000-0000-0000-0000-0000000000b2', 'para leer') r), 'un mensaje recién enviado no está visto');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b2';
+select pg_temp.ok((select not (m ? 'read') or m->>'read' is null from jsonb_array_elements(conversation('00000000-0000-0000-0000-0000000000b1', null)) m where m->>'body' = 'para leer'),
+  'en los mensajes del otro no se dice si los he leído yo');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b1';
+select pg_temp.ok((select (m->>'read')::boolean from jsonb_array_elements(conversation('00000000-0000-0000-0000-0000000000b2', null)) m where m->>'body' = 'para leer'),
+  'cuando el otro abre el chat, mi mensaje sale como visto');
 reset role;
 -- Si quienes denuncian borran su cuenta y no queda nada pendiente, la pausa también se quita
 insert into reports (reporter, target, kind, reason, snapshot) values

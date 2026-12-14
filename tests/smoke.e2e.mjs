@@ -1332,6 +1332,141 @@ test('moderation: a person whose chat was paused automatically is marked in the 
   await ctx.close();
 });
 
+// Una conversación de verdad: ayer y hoy, mensajes seguidos de la misma persona, un juego y uno borrado
+const ME = '00000000-0000-4000-8000-000000000001';
+const talk = (extra = []) => {
+  const now = Date.now(), H = 3600e3, M = 60e3;
+  const at = ms => new Date(now - ms).toISOString();
+  return [
+    { id: 1, mine: false, kind: 'text', body: '¿Has visto lo nuevo que sale este mes?', at: at(26 * H) },
+    { id: 2, mine: true, kind: 'text', body: 'Sí, lo tengo en la lista', at: at(25.9 * H), read: true },
+    { id: 3, mine: false, kind: 'game', game_id: 5003, body: null, at: at(25.8 * H) },
+    { id: 4, mine: false, kind: 'text', body: 'Este también está muy bien, lo terminé en dos semanas y me gustó muchísimo, sobre todo el final', at: at(3 * H) },
+    { id: 5, mine: false, kind: 'text', body: '¿Jugamos luego?', at: at(3 * H - 1 * M) },
+    { id: 6, mine: false, kind: 'text', body: 'Te espero a las 6', at: at(3 * H - 2 * M) },
+    { id: 7, mine: true, kind: 'text', body: 'Vale, a las 6 me conecto', at: at(2 * H), read: true },
+    { id: 8, mine: true, kind: 'text', body: 'Pero primero hago los deberes', at: at(2 * H - 1 * M), read: true },
+    { id: 9, mine: true, kind: 'text', body: 'Y luego ceno', at: at(2 * H - 2 * M), read: false },
+    ...extra,
+  ].map(m => ({ with: 'u2', game_id: null, ...m }));
+};
+const atBottom = page => page.evaluate(() => { const l = document.getElementById('chatList'); return l.scrollHeight - l.scrollTop - l.clientHeight < 2; });
+
+test('chat: opening a chat shows the very last message, and it stays in view while writing several lines', async () => {
+  const many = Array.from({ length: 30 }, (_, i) => ({ id: 100 + i, mine: i % 2 === 0, kind: 'text', body: `mensaje ${i}`, at: new Date(Date.now() - (30 - i) * 60e3).toISOString() }));
+  const { ctx, page, errors } = await profilePage({ n: 200, setup: ruled({ messages: talk(many) }) });
+  await openChat(page);
+  await page.waitForSelector('#chatText');
+  await page.waitForTimeout(150);
+  assert.ok(await atBottom(page), 'se ve el último mensaje');
+  await page.fill('#chatText', 'uno\ndos\ntres\ncuatro\ncinco');
+  await page.waitForTimeout(150);
+  assert.ok(await atBottom(page), 'al crecer la caja de escribir, el último mensaje sigue a la vista');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('chat: messages in a row from the same person are grouped, with the time only on the last one', async () => {
+  const { ctx, page, errors } = await profilePage({ n: 200, setup: ruled({ messages: talk() }) });
+  await openChat(page);
+  await page.waitForSelector('#chatList [data-msg="9"]');
+  const cls = id => page.getAttribute(`#chatList [data-msg="${id}"]`, 'class');
+  assert.doesNotMatch(await cls(4), /msg--cont/, 'el primero del grupo');
+  assert.match(await cls(5), /msg--cont/);
+  assert.match(await cls(6), /msg--cont/);
+  assert.doesNotMatch(await cls(7), /msg--cont/, 'cambia quien escribe');
+  assert.doesNotMatch(await cls(3), /msg--cont/, 'de otro día');
+  // a la vista = ocupa sitio en pantalla (la de .sr-only mide 1 px y solo la oyen los lectores de pantalla)
+  const timeShown = async id => ((await page.locator(`#chatList [data-msg="${id}"] time`).boundingBox())?.width ?? 0) > 1;
+  assert.equal(await timeShown(4), false);
+  assert.equal(await timeShown(5), false);
+  assert.equal(await timeShown(6), true, 'la hora va en el último del grupo');
+  assert.equal(await page.locator('#chatList [data-msg="4"] time').count(), 1, 'la hora sigue ahí para los lectores de pantalla');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('chat: the options button stays beside a long message, also on a phone', async () => {
+  const { ctx, page, errors } = await profilePage({ n: 200, setup: ruled({ messages: talk() }) });
+  await page.setViewportSize({ width: 390, height: 780 });
+  await openChat(page);
+  await page.waitForSelector('#chatList [data-msg="9"]');
+  for (const id of [4, 8]) {
+    await page.locator(`#chatList [data-msg="${id}"]`).scrollIntoViewIfNeeded();
+    const bubble = await page.locator(`#chatList [data-msg="${id}"] .msg__bubble`).boundingBox();
+    const more = await page.locator(`#chatList [data-msg="${id}"] .msg__more`).boundingBox();
+    const mid = more.y + more.height / 2;
+    assert.ok(mid > bubble.y && mid < bubble.y + bubble.height, `el botón del mensaje ${id} está a la altura de la burbuja`);
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('chat: «Visto» goes under my last message once my friend has read it, and moves live', async () => {
+  const { ctx, page, errors } = await profilePage({ n: 200, setup: ruled({ messages: talk() }) });
+  await openChat(page);
+  await page.waitForSelector('#chatList [data-msg="9"]');
+  assert.equal(await page.locator('#chatList .msg__seen').count(), 1, 'solo una vez');
+  assert.equal(await page.locator('#chatList [data-msg="8"] .msg__seen').count(), 1, 'en el último que ha visto');
+  assert.match(await page.textContent('#chatList [data-msg="8"] .msg__seen'), /Visto/);
+  await page.evaluate(r => window.__live.onUpdate(r), { id: 9, from_id: ME, to_id: 'u2', kind: 'text', body: 'Y luego ceno', game_id: null, created_at: new Date().toISOString(), deleted_at: null, read_at: new Date().toISOString() });
+  await page.waitForSelector('#chatList [data-msg="9"] .msg__seen');
+  assert.equal(await page.locator('#chatList .msg__seen').count(), 1);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('chat: a new message while reading older ones shows a button to jump down', async () => {
+  const many = Array.from({ length: 30 }, (_, i) => ({ id: 100 + i, mine: i % 2 === 0, kind: 'text', body: `mensaje ${i}`, at: new Date(Date.now() - (30 - i) * 60e3).toISOString() }));
+  const { ctx, page, errors } = await profilePage({ n: 200, setup: ruled({ messages: talk(many) }) });
+  await openChat(page);
+  await page.waitForSelector('#chatText');
+  assert.equal(await page.isVisible('#chatNew'), false);
+  await page.evaluate(() => { document.getElementById('chatList').scrollTop = 0; });
+  await page.waitForTimeout(100);
+  await page.evaluate(r => window.__live.onInsert(r), liveRow({ id: 990, body: 'mira esto' }));
+  await page.waitForSelector('#chatNew:visible');
+  assert.match(await page.textContent('#chatNew'), /1 mensaje nuevo/);
+  assert.equal(await atBottom(page), false, 'no se mueve lo que estás leyendo');
+  await page.click('#chatNew');
+  await page.waitForFunction(() => { const l = document.getElementById('chatList'); return l.scrollHeight - l.scrollTop - l.clientHeight < 2; });
+  await page.waitForSelector('#chatNew', { state: 'hidden' });
+  // Estando abajo, lo nuevo se ve sin botón
+  await page.evaluate(r => window.__live.onInsert(r), liveRow({ id: 991, body: 'y esto' }));
+  await page.waitForSelector('#chatList [data-msg="991"]');
+  await page.waitForTimeout(100);
+  assert.equal(await page.isVisible('#chatNew'), false);
+  assert.ok(await atBottom(page));
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('chat: an empty chat offers a few ways to say hello, which only fill the box', async () => {
+  const { fake, ctx, page, errors } = await profilePage({ n: 200, setup: ruled() });
+  await openChat(page);
+  await page.waitForSelector('#chatList [data-starter]');
+  const starters = await page.locator('#chatList [data-starter]').allTextContents();
+  assert.ok(starters.length >= 3);
+  await page.click('#chatList [data-starter]:has-text("¿Jugamos luego?")');
+  assert.equal(await page.inputValue('#chatText'), '¿Jugamos luego?');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'chatText');
+  assert.equal(rpcBodies(fake, 'send_message').length, 0, 'no se envía solo');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('chat: the character count only shows when getting near the limit', async () => {
+  const { ctx, page, errors } = await profilePage({ n: 200, setup: ruled() });
+  await openChat(page);
+  await page.fill('#chatText', 'hola');
+  assert.equal(await page.isVisible('#chatCount'), false);
+  await page.fill('#chatText', 'a'.repeat(420));
+  assert.equal(await page.isVisible('#chatCount'), true);
+  assert.equal(await page.textContent('#chatCount'), '420/500');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('chat: older messages load 50 at a time', async () => {
   const messages = Array.from({ length: 60 }, (_, i) => ({ id: i + 1, with: 'u2', mine: i % 2 === 0, kind: 'text', body: `mensaje ${i + 1}`, game_id: null, at: '2026-12-11T10:00:00Z' }));
   const { fake, ctx, page, errors } = await profilePage({ n: 200, setup: ruled({ messages }) });

@@ -79,7 +79,7 @@ test('noticeText: says what was decided and why, and how long a suspension lasts
   assert.equal(noticeText({ kind: 'report_done' }), 'Revisamos tu denuncia. Gracias por avisar.');
 });
 
-test('realtimeLive: listens to new and changed messages addressed to me, and stops', () => {
+test('realtimeLive: listens to new and changed messages addressed to me, my messages being read, and stops', () => {
   const subs = [];
   let removed = null;
   const channel = { on(type, opts, fn) { subs.push([type, opts, fn]); return this; }, subscribe() { this.subscribed = true; return this; } };
@@ -92,10 +92,12 @@ test('realtimeLive: listens to new and changed messages addressed to me, and sto
   assert.deepEqual(subs.map(s => [s[0], s[1]]), [
     ['postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: 'to_id=eq.me' }],
     ['postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages', filter: 'to_id=eq.me' }],
+    ['postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages', filter: 'from_id=eq.me' }],
   ]);
   subs[0][2]({ new: { id: 1 } });
   subs[1][2]({ new: { id: 2 } });
-  assert.deepEqual(got, [['new', 1], ['upd', 2]]);
+  subs[2][2]({ new: { id: 3 } });
+  assert.deepEqual(got, [['new', 1], ['upd', 2], ['upd', 3]], 'también cuando el otro lee mis mensajes (para «Visto»)');
   live.stop();
   assert.equal(removed, channel);
 });

@@ -6,9 +6,11 @@ export function realtimeLive(client, uid) {
     start({ onInsert, onUpdate }) {
       if (ch) return;
       const filter = `to_id=eq.${uid}`;
+      const mine = `from_id=eq.${uid}`; // mis mensajes, cuando el otro los lee («Visto»)
       ch = client.channel(`chat-${uid}`)
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter }, p => onInsert?.(p.new))
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages', filter }, p => onUpdate?.(p.new))
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages', filter: mine }, p => onUpdate?.(p.new))
         .subscribe();
     },
     stop() {
