@@ -1,0 +1,38 @@
+# Cada mes mira si hay una versión nueva de supabase-js (scripts/version-supabase.mjs).
+# Si la hay, abre una incidencia en GitHub con los pasos para actualizar (solo una a la vez).
+name: Versión de supabase-js
+
+on:
+  schedule:
+    - cron: '37 6 3 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  mirar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: version
+        run: node scripts/version-supabase.mjs
+      - name: Abrir la incidencia (si no hay ya una abierta)
+        if: steps.version.outputs.title != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ steps.version.outputs.title }}
+          BODY: ${{ steps.version.outputs.body }}
+        run: |
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json title \
+            --jq '[.[] | select(.title | startswith("Hay una versión nueva de supabase-js"))] | length')
+          if [ "$open" -gt 0 ]; then
+            echo "Ya hay una incidencia abierta sobre supabase-js."
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$BODY"
+          fi
