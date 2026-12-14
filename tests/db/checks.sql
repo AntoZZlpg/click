@@ -625,6 +625,68 @@ set request.jwt.claim.sub = '';
 delete from moderators where user_id = '00000000-0000-0000-0000-0000000000c7';
 delete from auth.users where id in ('00000000-0000-0000-0000-0000000000c7', '00000000-0000-0000-0000-0000000000c8');
 
+-- ---------- Limpieza diaria: lo viejo se borra aunque nadie use el chat ----------
+insert into auth.users (id, email, created_at, last_sign_in_at) values
+  ('00000000-0000-0000-0000-0000000000d2', 'd2@ejemplo.test', now() - interval '3 years', now() - interval '25 months'),   -- 2 años sin entrar: toca avisar
+  ('00000000-0000-0000-0000-0000000000d3', 'd3@ejemplo.test', now() - interval '3 years', now() - interval '3 days'),      -- entra a menudo
+  ('00000000-0000-0000-0000-0000000000d4', 'd4@ejemplo.test', now() - interval '3 years', now() - interval '26 months'),   -- avisada hace 31 días y no ha vuelto: se borra
+  ('00000000-0000-0000-0000-0000000000d5', 'd5@ejemplo.test', now() - interval '3 years', now() - interval '5 days'),      -- avisada hace 31 días pero volvió: se queda
+  ('00000000-0000-0000-0000-0000000000d6', 'd6@ejemplo.test', now() - interval '3 years', now() - interval '26 months'),   -- avisada hace 10 días: aún no
+  ('00000000-0000-0000-0000-0000000000d7', 'd7@ejemplo.test', now() - interval '3 years', now() - interval '26 months'),   -- modera: nunca se borra sola
+  ('00000000-0000-0000-0000-0000000000d8', 'd8@ejemplo.test', now() - interval '25 months', null);                          -- nunca entró después de crearla: toca avisar
+update profiles set inactive_warned_at = now() - interval '31 days' where id in ('00000000-0000-0000-0000-0000000000d4', '00000000-0000-0000-0000-0000000000d5', '00000000-0000-0000-0000-0000000000d7');
+update profiles set inactive_warned_at = now() - interval '10 days' where id = '00000000-0000-0000-0000-0000000000d6';
+insert into moderators values ('00000000-0000-0000-0000-0000000000d7');
+insert into messages (from_id, to_id, kind, body, created_at) values
+  ('00000000-0000-0000-0000-0000000000d3', '00000000-0000-0000-0000-0000000000d5', 'text', 'mensaje viejo', now() - interval '13 months'), ('00000000-0000-0000-0000-0000000000d3', '00000000-0000-0000-0000-0000000000d5', 'text', 'mensaje nuevo', now() - interval '1 day');
+insert into friend_code_tries (user_id, at) values ('00000000-0000-0000-0000-0000000000d3', now() - interval '2 days'), ('00000000-0000-0000-0000-0000000000d3', now() - interval '1 hour');
+insert into client_errors (day, page, message) values (current_date - 31, '/', 'error viejo'), (current_date - 5, '/', 'error reciente');
+insert into notices (user_id, kind, created_at) values ('00000000-0000-0000-0000-0000000000d3', 'report_done', now() - interval '13 months'), ('00000000-0000-0000-0000-0000000000d3', 'report_done', now() - interval '1 day');
+insert into moderation_log (moderator, target, action, reason, created_at) values ('00000000-0000-0000-0000-0000000000d7', '00000000-0000-0000-0000-0000000000d3', 'avisar', 'otro', now() - interval '13 months'), ('00000000-0000-0000-0000-0000000000d7', '00000000-0000-0000-0000-0000000000d3', 'avisar', 'otro', now() - interval '1 day');
+insert into reports (reporter, target, kind, reason, snapshot, status, created_at, resolved_at) values
+  ('00000000-0000-0000-0000-0000000000d5', '00000000-0000-0000-0000-0000000000d3', 'name', 'otro', '{}', 'resolved', now() - interval '14 months', now() - interval '13 months'),
+  ('00000000-0000-0000-0000-0000000000d5', '00000000-0000-0000-0000-0000000000d3', 'name', 'acoso', '{}', 'pending', now() - interval '13 months', null);
+-- Desde la web nadie limpia ni pide los avisos
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d3';
+set request.jwt.claims = '{"aal":"aal2"}';
+select pg_temp.fails($q$select cleanup_old_data()$q$, '42501', 'desde la web nadie lanza la limpieza');
+select pg_temp.fails($q$select inactive_mail_due()$q$, '42501', 'desde la web nadie pide los avisos de cuentas inactivas');
+select pg_temp.fails($q$select inactive_mail_undo(array['00000000-0000-0000-0000-0000000000d2']::uuid[])$q$, '42501', 'desde la web nadie deshace esos avisos');
+select pg_temp.fails($q$select inactive_mail_wanted()$q$, '42501', 'desde la web nadie pregunta por esos avisos');
+reset role;
+set request.jwt.claims = '';
+set request.jwt.claim.sub = '';
+set role service_role;
+select pg_temp.ok(inactive_mail_wanted(), 'hay cuentas a las que avisar');
+create temp table inact as select inactive_mail_due() d;
+reset role;
+select pg_temp.ok((select jsonb_array_length(d) = 2 from inact), 'se avisa a quien lleva 2 años sin entrar y aún no tiene aviso');
+select pg_temp.ok((select d @> '[{"email": "d2@ejemplo.test"}]' and d @> '[{"email": "d8@ejemplo.test"}]' from inact), 'con su correo, para mandarle el aviso');
+select pg_temp.ok((select (d->0) ? 'delete_on' from inact), 'con la fecha en que se borrará');
+select pg_temp.ok((select count(*) = 2 from profiles where id in ('00000000-0000-0000-0000-0000000000d2', '00000000-0000-0000-0000-0000000000d8') and inactive_warned_at > now() - interval '1 minute'), 'queda apuntado que se ha avisado');
+set role service_role;
+select pg_temp.ok(not inactive_mail_wanted() and jsonb_array_length(inactive_mail_due()) = 0, 'no se avisa dos veces');
+-- Si el correo no sale, se deshace para intentarlo otro día
+select inactive_mail_undo(array['00000000-0000-0000-0000-0000000000d8']::uuid[]);
+reset role;
+select pg_temp.ok((select inactive_warned_at is null from profiles where id = '00000000-0000-0000-0000-0000000000d8'), 'si el aviso no sale, se deshace');
+set role service_role;
+create temp table limp as select cleanup_old_data() d;
+reset role;
+select pg_temp.ok(not exists (select 1 from auth.users where id = '00000000-0000-0000-0000-0000000000d4'), 'la cuenta avisada hace 30 días que no ha vuelto se borra');
+select pg_temp.ok((select count(*) = 4 from auth.users where id in ('00000000-0000-0000-0000-0000000000d5', '00000000-0000-0000-0000-0000000000d6', '00000000-0000-0000-0000-0000000000d7', '00000000-0000-0000-0000-0000000000d2')), 'no se borra quien volvió, a quien se avisó hace poco, ni a quien modera');
+select pg_temp.ok((select inactive_warned_at is null from profiles where id = '00000000-0000-0000-0000-0000000000d5'), 'quien volvió tras el aviso queda sin aviso');
+select pg_temp.ok((select array_agg(body) = array['mensaje nuevo'] from messages where from_id = '00000000-0000-0000-0000-0000000000d3'), 'los mensajes de más de 12 meses se borran');
+select pg_temp.ok((select count(*) = 1 from friend_code_tries where user_id = '00000000-0000-0000-0000-0000000000d3'), 'los intentos de código de más de un día se borran');
+select pg_temp.ok((select array_agg(message) = array['error reciente'] from client_errors where message in ('error viejo', 'error reciente')), 'los errores de la web de más de 30 días se borran');
+select pg_temp.ok((select count(*) = 1 from notices where user_id = '00000000-0000-0000-0000-0000000000d3'), 'los avisos de más de 12 meses se borran');
+select pg_temp.ok((select count(*) = 1 from moderation_log where target = '00000000-0000-0000-0000-0000000000d3'), 'las decisiones de más de 12 meses se borran');
+select pg_temp.ok((select array_agg(status) = array['pending'] from reports where target = '00000000-0000-0000-0000-0000000000d3'), 'las denuncias revisadas hace más de 12 meses se borran; las pendientes no');
+select pg_temp.ok((select (d->>'accounts')::int = 1 and (d->>'messages')::int = 1 from limp), 'la limpieza dice cuánto ha borrado');
+delete from moderators where user_id = '00000000-0000-0000-0000-0000000000d7';
+delete from auth.users where id in ('00000000-0000-0000-0000-0000000000d2', '00000000-0000-0000-0000-0000000000d3', '00000000-0000-0000-0000-0000000000d5', '00000000-0000-0000-0000-0000000000d6', '00000000-0000-0000-0000-0000000000d7', '00000000-0000-0000-0000-0000000000d8');
+
 -- Revisión de seguridad: qué funciones se pueden llamar desde la web
 -- Sin sesión, solo las del buscador; y nadie puede llamar a mano las de los disparadores
 select pg_temp.ok(coalesce((select string_agg(p.proname, ', ' order by p.proname) from pg_proc p

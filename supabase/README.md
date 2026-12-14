@@ -42,6 +42,26 @@ select cron.schedule('avisar-denuncias', '*/5 * * * *', $$
 $$);
 ```
 
+## Limpieza diaria y cuentas inactivas (`functions/avisar-inactivas/`)
+Cada día a las 3:41 (UTC) `cleanup_old_data()` borra lo caducado: mensajes, avisos, decisiones y denuncias revisadas de más de 12 meses,
+intentos de código de más de un día y errores de la web de más de 30 días. También borra las cuentas avisadas hace más de 30 días
+que no han vuelto a entrar (nunca las de `moderators`).
+A las 3:51, si `inactive_mail_wanted()` dice que hay cuentas con 2 años sin entrar, pg_cron llama a la función, que avisa
+a cada una por correo (como mucho 50 al día; si un correo no sale, se deshace su aviso y se intenta otro día).
+Usa los mismos secretos que el aviso de denuncias.
+
+```sql
+select cron.schedule('limpieza-diaria', '41 3 * * *', $$ select public.cleanup_old_data() $$);
+select cron.schedule('avisar-inactivas', '51 3 * * *', $$
+  select net.http_post(
+    url := 'https://<proyecto>.supabase.co/functions/v1/avisar-inactivas',
+    headers := jsonb_build_object('x-notify-secret',
+      (select decrypted_secret from vault.decrypted_secrets where name = 'notify_secret'), 'Content-Type', 'application/json'),
+    body := '{}'::jsonb, timeout_milliseconds := 30000)
+  where public.inactive_mail_wanted()
+$$);
+```
+
 ## Copia de seguridad semanal (`.github/workflows/copia-seguridad.yml`)
 Desactivada por ahora: solo se lanza a mano (para que sea cada domingo, ver el comentario del archivo). GitHub hace `scripts/backup.sh`: estructura y datos de `public` y `auth`, cifrados con AES-256.
 Queda 90 días en Actions → «Copia de seguridad» → la ejecución → Artifacts. También se puede lanzar a mano (Run workflow).
