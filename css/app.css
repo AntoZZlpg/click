@@ -1420,3 +1420,11 @@ html[data-motion="reduced"] .sky__it { animation: none; transform: translateY(va
   .mod__form { grid-template-columns: minmax(0, 1fr); justify-items: start; }
   .mod__form .pick { width: 100%; }
 }
+/* Errores de la web (moderación) */
+.mod__errs { margin-top: 32px; display: grid; gap: 8px; }
+.mod__errs[hidden] { display: none; }
+.mod__errs h2 { margin: 0; font-size: var(--fs-lg); }
+.mod__errs ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.mod__errs li { display: grid; gap: 4px; padding: 12px 16px; border-radius: 14px; background: var(--tile); }
+.mod__err { font-weight: 700; overflow-wrap: anywhere; }
+.mod__errs code { font: inherit; font-weight: 700; }

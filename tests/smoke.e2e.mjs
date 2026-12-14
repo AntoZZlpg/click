@@ -604,6 +604,7 @@ function fakeSupabase(n = 100) {
     friendProfiles: {},
     messages: [],
     modQueue: [], // denuncias que ve quien modera (mod_queue)
+    modErrors: [], // errores de la web que ve quien modera (mod_errors)
   };
   const handler = async route => {
     const u = new URL(route.request().url());
@@ -760,6 +761,8 @@ function fakeSupabase(n = 100) {
       return ok(null);
     }
     // Moderación (0010)
+    if (path === 'rpc/log_client_error') return route.fulfill({ status: 204, headers: cors });
+    if (path === 'rpc/mod_errors') return fr.mod?.moderator && !fr.mod.needs_2fa ? ok(account.modErrors) : refuse('no_moderador');
     if (path === 'rpc/mod_queue') return fr.mod?.moderator && !fr.mod.needs_2fa ? ok(account.modQueue) : refuse('no_moderador');
     if (path === 'rpc/mod_resolve') {
       if (!account.modQueue.some(r => r.id === body?.p_report)) return refuse('no_existe');
@@ -866,7 +869,6 @@ test('account: sign in with an emailed code, lists join the account, changes are
   // Lo de la cuenta llega a este aparato y lo de este aparato sube a la cuenta
   await page.waitForFunction(() => document.querySelector('[data-count="fav"]').textContent === '1');
   await page.waitForFunction(() => document.querySelector('#coinsN').textContent === '7');
-  await page.waitForFunction(() => true);
   assert.ok(fake.writes.some(w => w.path === '/rest/v1/user_games' && w.method === 'POST' && JSON.stringify(w.body).includes('"game_id":5002') && JSON.stringify(w.body).includes('"done":true')));
   assert.match(await page.getAttribute('#userBtn', 'aria-label'), /ana@example\.com/);
   await page.keyboard.press('Escape');
@@ -880,7 +882,6 @@ test('account: sign in with an emailed code, lists join the account, changes are
   await page.click('.tile[data-id="5000"]');
   await page.waitForSelector('#sheet[open] [data-act="fav"]');
   await page.click('#sheet [data-act="fav"]');
-  await page.waitForFunction(() => true);
   await page.waitForTimeout(700);
   assert.ok(fake.writes.some(w => w.path === '/rest/v1/user_games' && JSON.stringify(w.body).includes('"game_id":5000') && JSON.stringify(w.body).includes('"fav":true')));
   await page.keyboard.press('Escape');
@@ -1886,6 +1887,49 @@ test('moderation: the queue shows context; resolving one sends mod_resolve and r
   assert.deepEqual(rpcBodies(fake, 'mod_resolve').at(-1), { p_report: 42, p_action: 'suspender', p_reason: 'nombre' });
   await page.waitForFunction(() => /No hay denuncias/.test(document.querySelector('#modCount').textContent));
   assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('moderation: the moderator sees the errors the site had this week', async () => {
+  const { ctx, page, errors } = await modPage(a => {
+    MODERATOR(a);
+    a.modErrors = [
+      { day: '2026-12-14', page: '/', message: 'TypeError: x is undefined (app.js:10)', count: 3, last_at: '2026-12-14T10:20:00Z' },
+      { day: '2026-12-13', page: '/moderacion.html', message: 'Promesa: Error: <b>raro</b>', count: 1, last_at: '2026-12-13T08:00:00Z' },
+    ];
+  });
+  await page.waitForSelector('#modErrors:not([hidden]) li');
+  const items = await page.locator('#modErrors li').allTextContents();
+  assert.equal(items.length, 2);
+  assert.match(items[0], /TypeError: x is undefined \(app\.js:10\)/);
+  assert.match(items[0], /3 veces/);
+  assert.match(items[0], /14 dic/);
+  assert.match(items[1], /\/moderacion\.html/);
+  assert.match(items[1], /1 vez\b/);
+  assert.equal(await page.locator('#modErrors li b:text("raro")').count(), 0, 'el mensaje se muestra como texto, no como HTML');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('moderation: with no errors this week it says so', async () => {
+  const { ctx, page, errors } = await modPage(MODERATOR);
+  await page.waitForSelector('#modErrors:not([hidden])');
+  assert.match(await page.textContent('#modErrors'), /Ningún error/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('errors: an error in the page is sent with its page, without the address details', async () => {
+  const fake = fakeSupabase(10);
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  await serve(ctx, { supabase: fake.handler });
+  await ctx.addInitScript(() => localStorage.setItem('click.booted', 'true'));
+  const page = await ctx.newPage();
+  await page.goto(ORIGIN + '/?a=1#juegos');
+  await page.waitForSelector('.tile[data-id="5000"]');
+  await page.evaluate(() => window.dispatchEvent(new ErrorEvent('error', { message: 'Uncaught TypeError: prueba', filename: location.origin + '/js/app.js', lineno: 7 })));
+  for (let i = 0; i < 50 && !rpcBodies(fake, 'log_client_error').length; i++) await page.waitForTimeout(50);
+  assert.deepEqual(rpcBodies(fake, 'log_client_error'), [{ p_page: '/', p_message: 'TypeError: prueba (app.js:7)' }]);
   await ctx.close();
 });
 

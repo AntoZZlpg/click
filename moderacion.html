@@ -25,7 +25,13 @@
   <p class="mod__state" id="modState" role="status">Cargando…</p>
   <p class="mod__count" id="modCount" role="status" hidden></p>
   <div class="mod__queue" id="modQueue"></div>
+  <section class="mod__errs" id="modErrors" aria-labelledby="modErrorsTitle" hidden>
+    <h2 id="modErrorsTitle">Errores de la web</h2>
+    <p class="mod__meta">Lo que ha fallado en el navegador de alguien en los últimos 7 días, del más reciente al más antiguo. No dice quién.</p>
+    <ul></ul>
+  </section>
 </main>
+<script type="module" src="js/errors.js"></script>
 <script type="module" src="js/moderacion.js"></script>
 </body>
 </html>

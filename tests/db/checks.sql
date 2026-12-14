@@ -572,11 +572,64 @@ select pg_temp.ok((select jsonb_array_length(d->'reports_about_me') = 1 and d->'
 select pg_temp.ok((select jsonb_array_length(d->'notices') = 1 from ex), 'mis datos: los avisos');
 select pg_temp.ok((select not d::text ~ 'nota de hugo|f2@|f3@|00000000-0000-0000-0000-0000000000f2|00000000-0000-0000-0000-0000000000f3' from ex), 'mis datos: nada que delate a otros (quién denuncia, correos, identificadores)');
 
+-- ---------- Errores de la web (los manda el navegador; los ve moderación) ----------
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000c7', 'c7@ejemplo.test'), ('00000000-0000-0000-0000-0000000000c8', 'c8@ejemplo.test');
+insert into moderators values ('00000000-0000-0000-0000-0000000000c7') on conflict do nothing;
+set role anon;
+select log_client_error('/', 'TypeError: x is undefined (app.js:10)');
+select log_client_error('/', 'TypeError: x is undefined (app.js:10)');
+select log_client_error('/moderacion.html?token=secreto#abc', 'Fallo de ana@correo.test con 00000000-0000-0000-0000-0000000000c8, código 123456789 y clave eyJhbGciOiJIUzI1NiJ9abcdefghijklmnopqrstuvwxyz');
+select log_client_error('/', repeat('a', 2000));
+select log_client_error('/', '   ');
+select log_client_error('https://otra.web/pagina', 'error raro');
+select pg_temp.fails($q$select * from client_errors$q$, '42501', 'sin sesión nadie lee los errores');
+reset role;
+select pg_temp.ok((select count = 2 from client_errors where message = 'TypeError: x is undefined (app.js:10)' and page = '/'), 'el mismo error en la misma página se cuenta, no se repite');
+select pg_temp.ok((select page = '/moderacion.html' from client_errors where message like 'Fallo de%'), 'de la página solo se guarda la ruta, sin lo que va detrás de ? o #');
+select pg_temp.ok((select message !~ 'ana@correo|0000000000c8|123456789|eyJhbGci' from client_errors where message like 'Fallo de%'), 'el mensaje se guarda sin correos, identificadores, números largos ni claves');
+select pg_temp.ok((select max(length(message)) <= 300 from client_errors), 'el mensaje se recorta');
+select pg_temp.ok(not exists (select 1 from client_errors where btrim(message) = ''), 'un mensaje vacío no se guarda');
+select pg_temp.ok(not exists (select 1 from client_errors where page !~ '^/'), 'una dirección de otra web no se guarda como página');
+-- Tope diario de errores distintos (que nadie llene la tabla); los ya apuntados se siguen contando
+insert into client_errors (page, message) select '/', 'relleno ' || g from generate_series(1, 300) g;
+set role anon;
+select log_client_error('/', 'uno más del día');
+select log_client_error('/', 'TypeError: x is undefined (app.js:10)');
+reset role;
+select pg_temp.ok(not exists (select 1 from client_errors where message = 'uno más del día'), 'pasado el tope del día no se apuntan errores nuevos');
+select pg_temp.ok((select count = 3 from client_errors where message = 'TypeError: x is undefined (app.js:10)'), 'pasado el tope se siguen contando los ya apuntados');
+delete from client_errors where message like 'relleno %';
+-- Solo moderación (con el segundo paso) los ve
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c8';
+set request.jwt.claims = '{"aal":"aal2"}';
+select pg_temp.fails($q$select mod_errors()$q$, 'no_moderador', 'quien no modera no ve los errores');
+select pg_temp.fails($q$select * from client_errors$q$, '42501', 'con sesión nadie lee la tabla de errores');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c7';
+set request.jwt.claims = '{"aal":"aal1"}';
+select pg_temp.fails($q$select mod_errors()$q$, 'no_moderador', 'sin el segundo paso no se ven los errores');
+set request.jwt.claims = '{"aal":"aal2"}';
+select pg_temp.ok((select jsonb_array_length(mod_errors()) = 4), 'moderación ve los errores');
+select pg_temp.ok((select mod_errors()->0 ? 'count' and mod_errors()->0 ? 'page' and mod_errors()->0 ? 'message' and mod_errors()->0 ? 'last_at'), 'cada error con su página, mensaje, veces y última vez');
+reset role;
+set request.jwt.claims = '';
+set request.jwt.claim.sub = '';
+update client_errors set day = current_date - 8, last_at = now() - interval '8 days' where message like 'Fallo de%';
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c7';
+set request.jwt.claims = '{"aal":"aal2"}';
+select pg_temp.ok((select jsonb_array_length(mod_errors()) = 3), 'moderación ve los de la última semana');
+reset role;
+set request.jwt.claims = '';
+set request.jwt.claim.sub = '';
+delete from moderators where user_id = '00000000-0000-0000-0000-0000000000c7';
+delete from auth.users where id in ('00000000-0000-0000-0000-0000000000c7', '00000000-0000-0000-0000-0000000000c8');
+
 -- Revisión de seguridad: qué funciones se pueden llamar desde la web
 -- Sin sesión, solo las del buscador; y nadie puede llamar a mano las de los disparadores
 select pg_temp.ok(coalesce((select string_agg(p.proname, ', ' order by p.proname) from pg_proc p
     where p.pronamespace = 'public'::regnamespace and has_function_privilege('anon', p.oid, 'execute')
-      and p.proname not in ('search_games', 'featured_games', 'norm')), '') = '',
+      and p.proname not in ('search_games', 'featured_games', 'norm', 'log_client_error')), '') = '',
   'sin sesión solo se llaman las funciones del buscador');
 select pg_temp.ok(not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace
     and p.prorettype in ('trigger'::regtype, 'event_trigger'::regtype)
@@ -595,7 +648,7 @@ delete from auth.users where id = '00000000-0000-0000-0000-0000000000d1';
 -- Con sesión, solo las que usa la web (o las reglas de acceso: mfa_ok, chat_visible). Una función nueva se añade aquí a conciencia.
 select pg_temp.ok(coalesce((select string_agg(p.proname, ' ' order by p.proname) from pg_proc p
     where p.pronamespace = 'public'::regnamespace and has_function_privilege('authenticated', p.oid, 'execute')), '') =
-  'accept_rules answer_friend_request block_user buy_item cancel_friend_request chat_visible claim_guest_coins conversation delete_message delete_my_account earn_coins export_my_data featured_games friend_profile mark_read mfa_ok mod_lift mod_queue mod_resolve my_friends my_profile norm recommend_game remove_friend report_message report_name search_games seen_notice send_friend_request send_message unblock_user update_profile',
+  'accept_rules answer_friend_request block_user buy_item cancel_friend_request chat_visible claim_guest_coins conversation delete_message delete_my_account earn_coins export_my_data featured_games friend_profile log_client_error mark_read mfa_ok mod_errors mod_lift mod_queue mod_resolve my_friends my_profile norm recommend_game remove_friend report_message report_name search_games seen_notice send_friend_request send_message unblock_user update_profile',
   'con sesión solo se llaman las funciones de la web');
 -- Todas las tablas tienen clave primaria
 select pg_temp.ok(coalesce((select string_agg(c.relname, ', ') from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'

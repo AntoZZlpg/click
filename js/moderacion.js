@@ -214,6 +214,21 @@ $('modQueue').addEventListener('click', async e => {
   }
 });
 
+async function showErrors() {
+  let list;
+  try {
+    list = await rpc('mod_errors') ?? [];
+  } catch {
+    return;
+  }
+  const box = $('modErrors');
+  box.querySelector('ul').innerHTML = list.length
+    ? list.map(e => `<li><span class="mod__err">${esc(e.message)}</span>
+        <span class="mod__meta"><b>${e.count === 1 ? '1 vez' : `${Number(e.count)} veces`}</b> en <code>${esc(e.page)}</code>, la última el ${esc(when(e.last_at))}</span></li>`).join('')
+    : '<li class="mod__meta">Ningún error en los últimos 7 días.</li>';
+  box.hidden = false;
+}
+
 async function start() {
   if (!SUPABASE_URL) return state('Las cuentas no están disponibles. <a href="./">Volver a CLICK!</a>');
   let session = null;
@@ -241,6 +256,7 @@ async function start() {
     return state(esc(explainChat(err)));
   }
   render();
+  showErrors();
 }
 
 start();
