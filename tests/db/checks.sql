@@ -537,4 +537,39 @@ set role service_role;
 select pg_temp.ok(not report_mail_wanted(), 'las denuncias ya avisadas no vuelven a avisar');
 reset role;
 
+-- ---------- Descargar mis datos ----------
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000f1', 'f1@ejemplo.test'), ('00000000-0000-0000-0000-0000000000f2', 'f2@ejemplo.test'), ('00000000-0000-0000-0000-0000000000f3', 'f3@ejemplo.test');
+update profiles set display_name = 'Fede' where id = '00000000-0000-0000-0000-0000000000f1';
+update profiles set display_name = 'Gala' where id = '00000000-0000-0000-0000-0000000000f2';
+update profiles set display_name = 'Hugo' where id = '00000000-0000-0000-0000-0000000000f3';
+insert into user_games (user_id, game_id, fav) values ('00000000-0000-0000-0000-0000000000f1', 401, true);
+insert into friendships (a, b) values ('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000000f2');
+insert into messages (from_id, to_id, kind, body) values ('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000000f2', 'text', 'hola gala'), ('00000000-0000-0000-0000-0000000000f2', '00000000-0000-0000-0000-0000000000f1', 'text', 'hola fede'),
+  ('00000000-0000-0000-0000-0000000000f2', '00000000-0000-0000-0000-0000000000f1', 'text', 'esto lo borré');
+update messages set deleted_at = now() where body = 'esto lo borré';
+insert into blocks values ('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000000f3'), ('00000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-0000000000f1');
+insert into reports (reporter, target, kind, reason, note, snapshot) values ('00000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-0000000000f1', 'name', 'otro', 'nota de hugo', '{"name": "Fede"}');
+insert into reports (reporter, target, kind, reason, snapshot) values ('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000000f3', 'name', 'acoso', '{"name": "Hugo"}');
+insert into notices (user_id, kind, action, reason) values ('00000000-0000-0000-0000-0000000000f1', 'decision', 'warn', 'spam');
+set role anon;
+select pg_temp.fails($q$select export_my_data()$q$, '42501', 'sin cuenta no se descarga nada');
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000f1';
+create temp table ex as select export_my_data() d;
+reset role;
+select pg_temp.ok((select d->'account'->>'email' = 'f1@ejemplo.test' and d->'account'->>'two_step' = 'false' and d ? 'generated_at' from ex), 'mis datos: el correo y si tengo verificación en dos pasos');
+select pg_temp.ok((select d->'profile'->>'display_name' = 'Fede' and d->'profile' ? 'friend_code' and d->'profile' ? 'coins' from ex), 'mis datos: el perfil');
+select pg_temp.ok((select jsonb_array_length(d->'lists') = 1 and d->'lists'->0->>'game_id' = '401' and d->'lists'->0->>'fav' = 'true' from ex), 'mis datos: las listas');
+select pg_temp.ok((select jsonb_array_length(d->'friends') = 1 and d->'friends'->0->>'name' = 'Gala' from ex), 'mis datos: los amigos');
+select pg_temp.ok((select jsonb_array_length(d->'messages') = 2
+                     and exists (select 1 from jsonb_array_elements(d->'messages') m where m->>'body' = 'hola gala' and m->>'direction' = 'enviado')
+                     and exists (select 1 from jsonb_array_elements(d->'messages') m where m->>'body' = 'hola fede' and m->>'direction' = 'recibido')
+                     and not d::text ~ 'esto lo borré' from ex), 'mis datos: los mensajes, sin los que el otro borró');
+select pg_temp.ok((select jsonb_array_length(d->'blocked') = 1 and d->'blocked'->0->>'name' = 'Hugo' from ex), 'mis datos: a quién he bloqueado (no quién me ha bloqueado)');
+select pg_temp.ok((select jsonb_array_length(d->'reports_made') = 1 and d->'reports_made'->0->>'reason' = 'acoso' from ex), 'mis datos: mis denuncias');
+select pg_temp.ok((select jsonb_array_length(d->'reports_about_me') = 1 and d->'reports_about_me'->0->>'reason' = 'otro' from ex), 'mis datos: las denuncias sobre mí');
+select pg_temp.ok((select jsonb_array_length(d->'notices') = 1 from ex), 'mis datos: los avisos');
+select pg_temp.ok((select not d::text ~ 'nota de hugo|f2@|f3@|00000000-0000-0000-0000-0000000000f2|00000000-0000-0000-0000-0000000000f3' from ex), 'mis datos: nada que delate a otros (quién denuncia, correos, identificadores)');
+
 select 'todo bien' as resultado;

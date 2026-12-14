@@ -2,6 +2,7 @@ import { test, before, after } from 'node:test';
 import { PIECES } from '../js/avatar.js';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
 import { serve, ORIGIN } from './serve.mjs';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
@@ -731,6 +732,7 @@ function fakeSupabase(n = 100) {
       return ok(account.messages.filter(m => m.with === body.p_user && (body.p_before == null || m.id < body.p_before))
         .sort((a, b) => b.id - a.id).slice(0, 50).map(shown));
     }
+    if (path === 'rpc/export_my_data') return account.export === 'falla' ? route.fulfill({ status: 500, headers: cors, contentType: 'application/json', body: '{"message":"x"}' }) : ok(account.export ?? {});
     if (path === 'rpc/accept_rules') { pr.rules_accepted = true; return ok(null); }
     if (path === 'rpc/send_message') {
       if (!fr.friends.some(x => x.id === body?.p_to)) return refuse('no_amigo');
@@ -1841,6 +1843,31 @@ test('friends: the badge catches up as soon as you come back to the page', async
   await page.waitForSelector('#userBadge:not([hidden])');
   assert.equal(await page.textContent('#userBadge'), '1');
   assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('account: «Descargar mis datos» saves a file with everything the account holds', async () => {
+  const { fake, ctx, page, errors } = await profilePage();
+  fake.account.export = { generated_at: '2026-12-14T10:00:00Z', account: { email: 'ana@example.com' }, lists: [{ game_id: 5000 }] };
+  await page.click('#tabSeguridad');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#acctExport')]);
+  assert.match(download.suggestedFilename(), /^click-mis-datos-\d{4}-\d{2}-\d{2}\.json$/);
+  const data = JSON.parse(readFileSync(await download.path(), 'utf8'));
+  assert.equal(data.account.email, 'ana@example.com');
+  assert.deepEqual(data.lists, [{ game_id: 5000 }]);
+  assert.ok(fake.writes.some(w => w.path === '/rest/v1/rpc/export_my_data'));
+  await page.waitForFunction(() => /descargado/i.test(document.querySelector('#acctData [role="status"]')?.textContent ?? ''));
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('account: if the data cannot be downloaded, it says so', async () => {
+  const { fake, ctx, page } = await profilePage();
+  fake.account.export = 'falla';
+  await page.click('#tabSeguridad');
+  await page.click('#acctExport');
+  await page.waitForFunction(() => /No se pudieron descargar/.test(document.querySelector('#acctData [role="status"]')?.textContent ?? ''));
+  assert.equal(await page.isDisabled('#acctExport'), false);
   await ctx.close();
 });
 

@@ -427,6 +427,25 @@ export function initAccount({ url, key, captchaKey = '', store, sound, wallet, c
     msg('email', 'Has cerrado sesión en todos tus dispositivos. Tus listas siguen en este dispositivo.');
   });
 
+  $('acctExport').addEventListener('click', async () => {
+    const b = $('acctExport'), box = $('acctData');
+    b.disabled = true;
+    say(box, 'Preparando el archivo…');
+    try {
+      const { data, error } = await client.rpc('export_my_data');
+      if (error) throw error;
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      const a = Object.assign(document.createElement('a'), { href: url, download: `click-mis-datos-${new Date().toISOString().slice(0, 10)}.json` });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      say(box, 'Archivo descargado. Guárdalo en un sitio seguro: lleva tu correo y tus mensajes.');
+    } catch (err) {
+      say(box, explain(err, 'No se pudieron descargar tus datos. Vuelve a probar en un momento.'), true);
+    } finally { b.disabled = false; }
+  });
+
   $('acctDel').addEventListener('click', async () => {
     const b = $('acctDel');
     b.disabled = true;
