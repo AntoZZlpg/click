@@ -1,10 +1,13 @@
 // Sirve el proyecto a Playwright interceptando peticiones (sin abrir puertos).
 import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { join, extname, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webp': 'image/webp', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 export const ORIGIN = 'http://click.test';
+const CSP = JSON.parse(readFileSync(join(ROOT, 'vercel.json'), 'utf8')).headers
+  .flatMap(h => h.headers).find(h => h.key === 'Content-Security-Policy').value;
 // Turnstile falso: cada token es tok-1, tok-2… (uno nuevo al renderizar y en cada reset)
 const FAKE_TURNSTILE = `(() => { let n = 0, opts = null;
   const give = () => setTimeout(() => opts && opts.callback('tok-' + (++n)), 20);
@@ -20,7 +23,9 @@ export async function serve(context, { supabase, turnstile = 'ok' } = {}) {
     if (path.endsWith('/')) path += 'index.html';
     try {
       const body = await readFile(join(ROOT, decodeURIComponent(path)));
-      await route.fulfill({ status: 200, body, contentType: TYPES[extname(path)] || 'application/octet-stream' });
+      // Las páginas llevan la misma política de seguridad (CSP) que en Vercel: lo que bloquee sale como error en la consola
+      const headers = extname(path) === '.html' ? { 'content-security-policy': CSP } : {};
+      await route.fulfill({ status: 200, body, headers, contentType: TYPES[extname(path)] || 'application/octet-stream' });
     } catch { await route.fulfill({ status: 404, body: 'not found' }); }
   });
   // Fuentes externas: sin red en pruebas, se usan las de reserva.

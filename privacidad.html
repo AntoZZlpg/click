@@ -23,7 +23,12 @@
   ul { padding-left: 1.2em; }
 </style>
 <script>
-  try { var t = JSON.parse(localStorage.getItem('click.theme')); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
+  (function () {
+    var t = null;
+    try { t = JSON.parse(localStorage.getItem('click.theme')); } catch (e) {}
+    if (t !== 'dark' && t !== 'light') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    document.documentElement.dataset.theme = t;
+  })();
 </script>
 </head>
 <body>

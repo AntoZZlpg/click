@@ -1618,6 +1618,26 @@ test('account: turn two-step verification off, and sign out on every device', as
   await ctx.close();
 });
 
+test('csp: no page has anything blocked by the security policy, and the theme is set before painting', async () => {
+  for (const path of ['/', '/normas.html', '/privacidad.html', '/moderacion.html']) {
+    const ctx = await browser.newContext({ colorScheme: 'dark' });
+    await serve(ctx, {});
+    await ctx.addInitScript(() => {
+      window.__csp = [];
+      document.addEventListener('securitypolicyviolation', e => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
+    });
+    const page = await ctx.newPage();
+    const refused = [];
+    page.on('console', m => { if (/Content Security Policy|Refused to/i.test(m.text())) refused.push(m.text()); });
+    await page.goto(`${ORIGIN}${path}`);
+    await page.waitForLoadState('load');
+    assert.deepEqual(await page.evaluate(() => window.__csp), [], path);
+    assert.deepEqual(refused, [], path);
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark', `${path}: tema oscuro desde el principio`);
+    await ctx.close();
+  }
+});
+
 const SECOND = { id: 'f2', factor_type: 'totp', friendly_name: 'CLICK! 2', status: 'verified', created_at: '2026-12-10T10:00:00Z' };
 
 test('account: add a second device, and the code of either one lets you in', async () => {

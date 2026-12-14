@@ -50,7 +50,6 @@ function page({ status = 200, title, description, url, image, wide, go }) {
 <meta name="twitter:card" content="${wide ? 'summary_large_image' : 'summary'}">
 <meta http-equiv="refresh" content="0; url=${esc(go)}">
 <link rel="canonical" href="${esc(url)}">
-<script>location.replace(${JSON.stringify(go).replace(/</g, '\\u003c')})</script>
 </head>
 <body><p><a href="${esc(go)}">Abrir en CLICK!</a></p></body>
 </html>`;
