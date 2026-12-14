@@ -29,7 +29,31 @@ const TLD = 'com|es|net|org|gg|io|me|tv|ly|co|xyz|app|link|info|eu|uk|de|fr|it|r
 const LINK = new RegExp(`https?://|www\\.|(^|[^${WORD}])[a-z0-9-]+\\.(${TLD})($|[^${WORD}])`);
 const MAIL = /[^\s@]+\s*@\s*[^\s@]+\s*\.\s*[a-z]{2,}/;
 
-/** null si se puede mandar; si no, vacio, largo, correo, enlace o telefono. */
+// Redes y apps de fuera (sin letras repetidas, como quedan tras normalizar). «snap» solo no: hay un juego que se llama así.
+const APPS = ['instagram', 'insta', 'ig', 'tiktok', 'discord', 'whatsap', 'wasap', 'guasap', 'wsp', 'wpp', 'telegram',
+  'snapchat', 'kik', 'skype', 'facebok', 'fb', 'mesenger', 'twiter'];
+const ACCENTS = ['áàäâãéèëêíìïîóòöôõúùüûñç', 'aaaaaeeeeiiiiooooouuuunc'];
+const LEET = ['013457@$', 'oieastas'];
+const DIGITS = ['cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve'];
+const translate = (s, [from, to]) => [...s].map(c => { const i = from.indexOf(c); return i < 0 ? c : to[i]; }).join('');
+const collapse = s => s.replace(/(.)\1+/g, '$1');
+
+// ¿Nombra una red o app? Palabra a palabra (no «instalar» ni «discordia»), dos palabras juntas
+// («tik tok») o letras sueltas seguidas («d i s c o r d»), aunque cambie letras por números («1nsta»).
+function namesApp(plain) {
+  const toks = translate(plain, LEET).match(/[a-z]+/g) ?? [];
+  let run = '';
+  const runHasApp = () => run.length >= 3 && APPS.some(a => a.length >= 4 && collapse(run).includes(a));
+  for (let i = 0; i < toks.length; i++) {
+    if (APPS.includes(collapse(toks[i]))) return true;
+    if (i + 1 < toks.length && APPS.includes(collapse(toks[i] + toks[i + 1]))) return true;
+    if (toks[i].length === 1) run += toks[i];
+    else { if (runHasApp()) return true; run = ''; }
+  }
+  return runHasApp();
+}
+
+/** null si se puede mandar; si no, vacio, largo, correo, enlace, telefono o redes. */
 export function chatProblem(s) {
   const t = cleanText(s);
   if (!t) return 'vacio';
@@ -38,8 +62,13 @@ export function chatProblem(s) {
   if (MAIL.test(l)) return 'correo';
   // «algo . com» y «w w w» cuentan como enlace; «ayer. Es» no
   if (LINK.test(l.replace(/\s+\.\s*/g, '.').replace(/w\s+w\s+w\./g, 'www.'))) return 'enlace';
+  const plain = translate(l, ACCENTS);
+  // Cifras escritas con letras («seis cinco…») cuentan como cifras
+  const nums = plain.replace(new RegExp(`(^|[^a-z0-9_])(${DIGITS.join('|')})(?=$|[^a-z0-9_])`, 'g'), (_, b, w) => b + DIGITS.indexOf(w));
   // 7 cifras o más, aunque vayan separadas por espacios, puntos, guiones o paréntesis
-  if (/[0-9]{7,}/.test(t.replace(/([0-9])[\s.\-–—()+/]+(?=[0-9])/g, '$1'))) return 'telefono';
+  if (/[0-9]{7,}/.test(nums.replace(/([0-9])[\s.\-–—()+/]+(?=[0-9])/g, '$1'))) return 'telefono';
+  // @usuario, usuario#1234 o el nombre de una red
+  if (/(^|[^a-z0-9_])@\s*[a-z0-9_.]{3,}/.test(l) || /[a-z0-9_.]{2,}#[0-9]{4}/.test(l) || namesApp(plain)) return 'redes';
   return null;
 }
 
@@ -49,6 +78,7 @@ export const CHAT_ERRORS = {
   enlace: 'No se pueden mandar enlaces ni direcciones web.',
   correo: 'No se pueden mandar correos electrónicos.',
   telefono: 'No se pueden mandar números de teléfono (ni 7 cifras o más seguidas).',
+  redes: 'No se pueden pasar redes sociales ni usuarios de otras apps (Instagram, Discord, @nombre…). Aquí se habla solo por CLICK!.',
   normas: 'Acepta las normas del chat para poder escribir.',
   suspendido: 'Tu cuenta está suspendida: ahora no puedes hacer esto.',
   muchos_mensajes: 'Has enviado muchos mensajes seguidos. Espera un minuto.',
