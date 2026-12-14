@@ -742,6 +742,8 @@ function fakeSupabase(n = 100) {
       if (!fr.friends.some(x => x.id === body?.p_to)) return refuse('no_amigo');
       if (pr.suspended_until) return refuse('suspendido');
       if (!pr.rules_accepted) return refuse('normas');
+      if (account.holdOnSend) pr.chat_held = true;
+      if (pr.chat_held) return refuse('en_revision');
       const m = { id: nextId(), with: body.p_to, mine: true, kind: 'text', body: body.p_body.trim().replace(/\s+/g, ' '), game_id: null, at: new Date().toISOString() };
       account.messages.unshift(m);
       return ok(shown(m));
@@ -1279,6 +1281,38 @@ test('chat: a suspended account sees until when it cannot write', async () => {
   await page.waitForSelector('#chatLocked');
   assert.match(await page.textContent('#chatLocked'), /suspendida hasta el 19 dic/);
   assert.equal(await page.locator('#chatForm').count(), 0);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('chat: an account whose chat is paused by reports sees why and cannot write', async () => {
+  const { ctx, page, errors } = await profilePage({ n: 200, setup: a => { ruled()(a); a.profile.chat_held = true; } });
+  await openChat(page);
+  await page.waitForSelector('#chatLocked');
+  assert.match(await page.textContent('#chatLocked'), /en pausa/);
+  assert.match(await page.textContent('#chatLocked'), /moderación/);
+  assert.equal(await page.locator('#chatForm').count(), 0);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('chat: if the chat gets paused while open, sending says so and the box is replaced', async () => {
+  const { fake, ctx, page, errors } = await profilePage({ n: 200, setup: a => { ruled()(a); a.holdOnSend = true; } });
+  await openChat(page);
+  await page.fill('#chatText', 'hola');
+  await page.press('#chatText', 'Enter');
+  await page.waitForSelector('#chatLocked');
+  assert.match(await page.textContent('#chatLocked'), /en pausa/);
+  assert.equal(rpcBodies(fake, 'send_message').length, 1);
+  assert.deepEqual(errors.filter(e => !/status of 400/.test(e)), [], 'solo el rechazo esperado del servidor');
+  await ctx.close();
+});
+
+test('moderation: a person whose chat was paused automatically is marked in the queue', async () => {
+  const { ctx, page, errors } = await modPage(a => { MODERATOR(a); a.modQueue[0].target.chat_held = true; });
+  await page.waitForSelector('article[data-report="41"]');
+  assert.match(await page.textContent('article[data-report="41"]'), /Chat en pausa/);
+  assert.doesNotMatch(await page.textContent('article[data-report="42"]'), /Chat en pausa/);
   assert.deepEqual(errors, []);
   await ctx.close();
 });

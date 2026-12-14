@@ -81,6 +81,7 @@ export const CHAT_ERRORS = {
   redes: 'No se pueden pasar redes sociales ni usuarios de otras apps (Instagram, Discord, @nombre…). Aquí se habla solo por CLICK!.',
   normas: 'Acepta las normas del chat para poder escribir.',
   suspendido: 'Tu cuenta está suspendida: ahora no puedes hacer esto.',
+  en_revision: 'Tu chat está en pausa mientras moderación revisa unas denuncias. Podrás volver a escribir cuando termine.',
   muchos_mensajes: 'Has enviado muchos mensajes seguidos. Espera un minuto.',
   no_existe: 'Eso ya no está.',
   motivo: 'Elige un motivo.',

@@ -1399,6 +1399,7 @@ html[data-motion="reduced"] .sky__it { animation: none; transform: translateY(va
 .mod__meta { margin: 0; color: var(--ink-2); font-size: var(--fs-sm); }
 .mod__susp { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-weight: 800; color: var(--red-deep); }
 .mod__lift:empty { display: none; }
+.mod__held { margin: 0; font-weight: 800; color: var(--red-deep); }
 .mod__note { margin: 0; font-style: italic; }
 .mod__name { margin: 0; }
 .mod__ctx { list-style: none; margin: 0; padding: 10px; border-radius: 14px; background: var(--screen); display: grid; gap: 4px; }

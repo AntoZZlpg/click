@@ -687,6 +687,70 @@ select pg_temp.ok((select (d->>'accounts')::int = 1 and (d->>'messages')::int = 
 delete from moderators where user_id = '00000000-0000-0000-0000-0000000000d7';
 delete from auth.users where id in ('00000000-0000-0000-0000-0000000000d2', '00000000-0000-0000-0000-0000000000d3', '00000000-0000-0000-0000-0000000000d5', '00000000-0000-0000-0000-0000000000d6', '00000000-0000-0000-0000-0000000000d7', '00000000-0000-0000-0000-0000000000d8');
 
+-- ---------- Pausa automática del chat: 3 personas distintas denuncian a alguien en 24 horas ----------
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000b1', 'b1@ejemplo.test'), ('00000000-0000-0000-0000-0000000000b2', 'b2@ejemplo.test'), ('00000000-0000-0000-0000-0000000000b3', 'b3@ejemplo.test'),
+  ('00000000-0000-0000-0000-0000000000b4', 'b4@ejemplo.test'), ('00000000-0000-0000-0000-0000000000b5', 'b5@ejemplo.test');
+update profiles set rules_accepted_at = now() where id in ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000b2');
+insert into friendships (a, b) values ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000b2');
+-- b1 recibe denuncias: dos de la misma persona, una de hace 2 días y otra ya revisada no cuentan
+insert into reports (reporter, target, kind, reason, snapshot, created_at) values
+  ('00000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-0000000000b1', 'message', 'acoso', '{}', now() - interval '1 hour'),
+  ('00000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-0000000000b1', 'message', 'acoso', '{}', now() - interval '30 minutes'),
+  ('00000000-0000-0000-0000-0000000000b3', '00000000-0000-0000-0000-0000000000b1', 'message', 'acoso', '{}', now() - interval '2 days');
+insert into reports (reporter, target, kind, reason, snapshot, status, resolved_at) values ('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000b1', 'name', 'otro', '{}', 'resolved', now());
+select pg_temp.ok((select chat_hold_at is null from profiles where id = '00000000-0000-0000-0000-0000000000b1'), 'con menos de 3 personas en 24 horas el chat sigue');
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b1';
+set request.jwt.claims = '{"aal":"aal2"}';
+select pg_temp.ok((select send_message('00000000-0000-0000-0000-0000000000b2', 'hola')->>'body' = 'hola'), 'y se puede escribir');
+reset role;
+insert into reports (reporter, target, kind, reason, snapshot) values ('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000b1', 'message', 'acoso', '{}');
+select pg_temp.ok((select chat_hold_at is null from profiles where id = '00000000-0000-0000-0000-0000000000b1'), 'la que es de hace 2 días no cuenta para las 24 horas');
+insert into reports (reporter, target, kind, reason, snapshot) values ('00000000-0000-0000-0000-0000000000b5', '00000000-0000-0000-0000-0000000000b1', 'name', 'otro', '{}');
+select pg_temp.ok((select chat_hold_at is not null from profiles where id = '00000000-0000-0000-0000-0000000000b1'), 'con 3 personas distintas en 24 horas el chat se pausa');
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b1';
+select pg_temp.fails($q$select send_message('00000000-0000-0000-0000-0000000000b2', 'hola')$q$, 'en_revision', 'con el chat en pausa no se envían mensajes');
+select pg_temp.fails($q$select recommend_game('00000000-0000-0000-0000-0000000000b2', 119388)$q$, 'en_revision', 'ni se recomiendan juegos');
+select pg_temp.ok((select (my_profile()->>'chat_held')::boolean), 'su perfil dice que el chat está en pausa (para avisar antes de escribir)');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b2';
+select pg_temp.ok((select send_message('00000000-0000-0000-0000-0000000000b1', 'hola b1')->>'body' = 'hola b1'), 'a quien está en pausa sí le pueden escribir');
+reset role;
+-- Moderación lo ve en la cola
+insert into moderators values ('00000000-0000-0000-0000-0000000000b5');
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b5';
+select pg_temp.ok((select bool_and((r->'target'->>'chat_held')::boolean) from jsonb_array_elements(mod_queue()) r where r->'target'->>'id' = '00000000-0000-0000-0000-0000000000b1'),
+  'moderación ve que su chat está en pausa');
+reset role;
+-- Mientras quede alguna pendiente sigue en pausa; al revisar la última, se quita
+create temp table pend as select id, reporter from reports where target = '00000000-0000-0000-0000-0000000000b1' and status = 'pending';
+grant select on pend to authenticated;
+set role authenticated;
+select mod_resolve((select min(id) from pend where reporter = '00000000-0000-0000-0000-0000000000b2'), 'descartar', 'acoso');
+reset role;
+select pg_temp.ok((select chat_hold_at is not null from profiles where id = '00000000-0000-0000-0000-0000000000b1'), 'con denuncias pendientes sigue en pausa');
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b5';
+select mod_resolve(id, 'descartar', 'otro') from pend where id <> (select min(id) from pend where reporter = '00000000-0000-0000-0000-0000000000b2');
+reset role;
+select pg_temp.ok((select chat_hold_at is null from profiles where id = '00000000-0000-0000-0000-0000000000b1'), 'revisadas todas, el chat vuelve');
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b1';
+select pg_temp.ok((select send_message('00000000-0000-0000-0000-0000000000b2', 'ya puedo')->>'body' = 'ya puedo'), 'y se puede escribir otra vez');
+select pg_temp.ok((select not (my_profile()->>'chat_held')::boolean), 'y su perfil ya no dice que esté en pausa');
+reset role;
+-- Si quienes denuncian borran su cuenta y no queda nada pendiente, la pausa también se quita
+insert into reports (reporter, target, kind, reason, snapshot) values
+  ('00000000-0000-0000-0000-0000000000b3', '00000000-0000-0000-0000-0000000000b2', 'name', 'otro', '{}'), ('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000b2', 'name', 'otro', '{}'), ('00000000-0000-0000-0000-0000000000b5', '00000000-0000-0000-0000-0000000000b2', 'name', 'otro', '{}');
+select pg_temp.ok((select chat_hold_at is not null from profiles where id = '00000000-0000-0000-0000-0000000000b2'), 'otra pausa');
+delete from moderators where user_id = '00000000-0000-0000-0000-0000000000b5';
+delete from auth.users where id in ('00000000-0000-0000-0000-0000000000b3', '00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000b5');
+select pg_temp.ok((select chat_hold_at is null from profiles where id = '00000000-0000-0000-0000-0000000000b2'), 'sin denuncias pendientes no hay pausa');
+set request.jwt.claims = '';
+set request.jwt.claim.sub = '';
+delete from auth.users where id in ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000b2');
+
 -- Revisión de seguridad: qué funciones se pueden llamar desde la web
 -- Sin sesión, solo las del buscador; y nadie puede llamar a mano las de los disparadores
 select pg_temp.ok(coalesce((select string_agg(p.proname, ', ' order by p.proname) from pg_proc p

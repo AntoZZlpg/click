@@ -53,7 +53,8 @@ test('chatApi: a server error reaches the caller', async () => {
 
 test('explainChat: chat errors first, then friends and profile errors', () => {
   for (const k of ['vacio', 'largo', 'enlace', 'correo', 'telefono', 'normas', 'suspendido', 'muchos_mensajes', 'no_existe',
-    'motivo', 'nota', 'ya_denunciado', 'muchas_denuncias', 'no_moderador', 'accion']) assert.ok(CHAT_ERRORS[k], k);
+    'motivo', 'nota', 'ya_denunciado', 'muchas_denuncias', 'no_moderador', 'accion', 'en_revision']) assert.ok(CHAT_ERRORS[k], k);
+  assert.match(explainChat(new Error('en_revision')), /pausa/);
   assert.match(explainChat(new Error('telefono')), /teléfono/);
   assert.match(explainChat(new Error('muchos_mensajes')), /mensajes/);
   assert.match(explainChat(new Error('no_amigo')), /amigos/);

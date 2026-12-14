@@ -88,6 +88,7 @@ function article(r) {
       </div>
     </header>
     <div class="mod__lift">${suspension(t)}</div>
+    ${t.chat_held ? '<p class="mod__held">Chat en pausa: 3 personas lo han denunciado en 24 horas. Vuelve solo cuando revises todas sus denuncias.</p>' : ''}
     ${r.note ? `<p class="mod__note">«${esc(r.note)}»</p>` : ''}
     ${context(r)}
     ${r.others ? `<p class="mod__others">${plural(r.others, 'denuncia más', 'denuncias más')} de esta persona</p>` : ''}

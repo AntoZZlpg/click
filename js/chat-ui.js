@@ -63,10 +63,10 @@ export function initChat({ chat, friends, me, store, sound, need, gameOf, onRepo
   async function loadMe() {
     try {
       const p = await me();
-      state = { rules: !!p?.rules_accepted, until: p?.suspended_until ?? null };
+      state = { rules: !!p?.rules_accepted, until: p?.suspended_until ?? null, held: !!p?.chat_held };
     } catch (err) {
       console.warn('No se pudo saber si aceptaste las normas', err);
-      state ??= { rules: true, until: null }; // el servidor lo vuelve a comprobar al enviar
+      state ??= { rules: true, until: null, held: false }; // el servidor lo vuelve a comprobar al enviar
     }
   }
 
@@ -114,6 +114,10 @@ export function initChat({ chat, friends, me, store, sound, need, gameOf, onRepo
     if (!foot || !state) return;
     if (suspended(state.until)) {
       foot.innerHTML = `<p class="chat__locked" id="chatLocked">${esc(lockedText(state.until))}</p>`;
+      return;
+    }
+    if (state.held) {
+      foot.innerHTML = `<p class="chat__locked" id="chatLocked">${esc(CHAT_ERRORS.en_revision)}</p>`;
       return;
     }
     if (!state.rules) {
@@ -198,7 +202,7 @@ export function initChat({ chat, friends, me, store, sound, need, gameOf, onRepo
     } catch (err) {
       if (t !== token) return;
       say(explainChat(err), true);
-      if (['normas', 'suspendido'].includes(err?.message)) { await loadMe(); renderFoot(); }
+      if (['normas', 'suspendido', 'en_revision'].includes(err?.message)) { await loadMe(); renderFoot(); }
     } finally {
       busy = false;
       if (btn.isConnected) btn.disabled = false;
@@ -222,6 +226,7 @@ export function initChat({ chat, friends, me, store, sound, need, gameOf, onRepo
       if (t !== token) return;
       b.disabled = false;
       say(explainChat(err), true);
+      if (['suspendido', 'en_revision'].includes(err?.message)) { await loadMe(); renderFoot(); }
     }
   }
 
