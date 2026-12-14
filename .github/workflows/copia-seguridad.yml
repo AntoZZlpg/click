@@ -1,0 +1,42 @@
+# Copia de seguridad semanal de la base de datos, cifrada (el repositorio es público:
+# sin la contraseña el archivo no se puede leer). Se guarda 90 días en la pestaña Actions.
+# Secretos (Settings → Secrets and variables → Actions):
+#   SUPABASE_DB_URL: cadena «Session pooler» de Supabase (Connect), con la contraseña de la base de datos.
+#   BACKUP_PASSPHRASE: contraseña larga para cifrar. Guárdala también fuera de GitHub: sin ella no hay copia.
+name: Copia de seguridad
+
+on:
+  schedule:
+    - cron: '23 3 * * 0'   # domingos, 03:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: copia-seguridad
+  cancel-in-progress: false
+
+jobs:
+  copia:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Hacer la copia cifrada
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          # El mismo pg_dump que la versión de Supabase (17)
+          PG_DUMP: docker run --rm --network host postgres:17 pg_dump
+        run: |
+          mkdir -p copia
+          bash scripts/backup.sh "copia/click-$(date -u +%F).dump.gpg"
+          ls -l copia
+      - uses: actions/upload-artifact@v4
+        with:
+          name: copia-${{ github.run_id }}
+          path: copia/
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error

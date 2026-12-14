@@ -42,5 +42,18 @@ select cron.schedule('avisar-denuncias', '*/5 * * * *', $$
 $$);
 ```
 
+## Copia de seguridad semanal (`.github/workflows/copia-seguridad.yml`)
+Cada domingo GitHub hace `scripts/backup.sh`: estructura y datos de `public` y `auth`, cifrados con AES-256.
+Queda 90 días en Actions → «Copia de seguridad» → la ejecución → Artifacts. También se puede lanzar a mano (Run workflow).
+Secretos de GitHub: `SUPABASE_DB_URL` (Supabase → Connect → Session pooler) y `BACKUP_PASSPHRASE`.
+
+Recuperar:
+```sh
+gpg -d click-AAAA-MM-DD.dump.gpg > copia.dump        # pide la contraseña
+pg_restore --list copia.dump                         # ver qué hay dentro
+# En un proyecto nuevo: aplicar migrations/ y después solo los datos
+pg_restore --data-only --no-owner -d "<cadena de conexión>" copia.dump
+```
+
 ## Pruebas
 `npm test` aplica las migraciones en un Postgres local (si lo hay) y comprueba los permisos.
