@@ -751,6 +751,52 @@ set request.jwt.claims = '';
 set request.jwt.claim.sub = '';
 delete from auth.users where id in ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000b2');
 
+-- ---------- Equipo de moderación: se añade y se quita desde la página de moderación ----------
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000a5', 'a5@ejemplo.test'), ('00000000-0000-0000-0000-0000000000a6', 'a6@ejemplo.test'), ('00000000-0000-0000-0000-0000000000a7', 'a7@ejemplo.test');
+update profiles set friend_code = 'CK-55555555', display_name = 'Mod Uno' where id = '00000000-0000-0000-0000-0000000000a5';
+update profiles set friend_code = 'CK-66666666', display_name = 'Nuevo' where id = '00000000-0000-0000-0000-0000000000a6';
+update profiles set friend_code = 'CK-77777777' where id = '00000000-0000-0000-0000-0000000000a7';
+insert into auth.mfa_factors (id, user_id, status) values ('00000000-0000-0000-0000-00000000f0a5', '00000000-0000-0000-0000-0000000000a5', 'verified');
+delete from moderators;
+insert into moderators values ('00000000-0000-0000-0000-0000000000a5');
+-- Quien no modera no puede tocar el equipo
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a6';
+set request.jwt.claims = '{"aal":"aal2"}';
+select pg_temp.fails($q$select mod_list()$q$, 'no_moderador', 'quien no modera no ve el equipo');
+select pg_temp.fails($q$select mod_add('CK-66666666')$q$, 'no_moderador', 'ni se hace moderador a sí mismo');
+select pg_temp.fails($q$select mod_remove('00000000-0000-0000-0000-0000000000a5')$q$, 'no_moderador', 'ni quita a nadie');
+-- Sin el segundo paso, tampoco quien modera
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a5';
+set request.jwt.claims = '{"aal":"aal1"}';
+select pg_temp.fails($q$select mod_add('CK-66666666')$q$, 'no_moderador', 'sin el segundo paso no se toca el equipo');
+set request.jwt.claims = '{"aal":"aal2"}';
+select pg_temp.ok((select jsonb_array_length(mod_list()) = 1 and (mod_list()->0->>'me')::boolean and (mod_list()->0->>'two_step')::boolean
+                     and mod_list()->0->>'name' = 'Mod Uno' and mod_list()->0->>'code' = 'CK-55555555'), 'el equipo: yo, con mi nombre, código y si tengo el segundo paso');
+select pg_temp.fails($q$select mod_add('CK-00000000')$q$, 'codigo', 'un código que no existe');
+select pg_temp.fails($q$select mod_add('hola')$q$, 'codigo', 'algo que no es un código');
+select pg_temp.fails($q$select mod_add('ck 5555 5555')$q$, 'ya_moderador', 'quien ya modera');
+select mod_add('ck 6666-6666');
+select pg_temp.ok((select jsonb_array_length(mod_list()) = 2), 'añadido por su código, escrito de cualquier forma');
+select pg_temp.ok((select not (m->>'two_step')::boolean and not (m->>'me')::boolean from jsonb_array_elements(mod_list()) m where m->>'code' = 'CK-66666666'),
+  'se ve que aún no tiene el segundo paso (no podrá moderar hasta activarlo)');
+select pg_temp.fails($q$select mod_remove('00000000-0000-0000-0000-0000000000a5')$q$, 'eres_tu', 'nadie se quita a sí mismo (así nunca se queda sin moderación)');
+select mod_remove('00000000-0000-0000-0000-0000000000a6');
+select pg_temp.ok((select jsonb_array_length(mod_list()) = 1), 'quitado');
+select pg_temp.fails($q$select mod_remove('00000000-0000-0000-0000-0000000000a6')$q$, 'no_existe', 'no se quita a quien no modera');
+reset role;
+-- Como mucho 10
+insert into auth.users (id, email) select ('00000000-0000-0000-0000-0000000001' || lpad(g::text, 2, '0'))::uuid, 'm' || g || '@ejemplo.test' from generate_series(1, 9) g;
+insert into moderators select ('00000000-0000-0000-0000-0000000001' || lpad(g::text, 2, '0'))::uuid from generate_series(1, 9) g;
+set role authenticated;
+select pg_temp.fails($q$select mod_add('CK-77777777')$q$, 'muchos_moderadores', 'como mucho 10 personas moderan');
+reset role;
+delete from auth.users where id::text like '00000000-0000-0000-0000-0000000001%';
+delete from moderators where user_id = '00000000-0000-0000-0000-0000000000a5';
+delete from auth.users where id in ('00000000-0000-0000-0000-0000000000a5', '00000000-0000-0000-0000-0000000000a6', '00000000-0000-0000-0000-0000000000a7');
+set request.jwt.claims = '';
+set request.jwt.claim.sub = '';
+
 -- Revisión de seguridad: qué funciones se pueden llamar desde la web
 -- Sin sesión, solo las del buscador; y nadie puede llamar a mano las de los disparadores
 select pg_temp.ok(coalesce((select string_agg(p.proname, ', ' order by p.proname) from pg_proc p
@@ -774,7 +820,7 @@ delete from auth.users where id = '00000000-0000-0000-0000-0000000000d1';
 -- Con sesión, solo las que usa la web (o las reglas de acceso: mfa_ok, chat_visible). Una función nueva se añade aquí a conciencia.
 select pg_temp.ok(coalesce((select string_agg(p.proname, ' ' order by p.proname) from pg_proc p
     where p.pronamespace = 'public'::regnamespace and has_function_privilege('authenticated', p.oid, 'execute')), '') =
-  'accept_rules answer_friend_request block_user buy_item cancel_friend_request chat_visible claim_guest_coins conversation delete_message delete_my_account earn_coins export_my_data featured_games friend_profile log_client_error mark_read mfa_ok mod_errors mod_lift mod_queue mod_resolve my_friends my_profile norm recommend_game remove_friend report_message report_name search_games seen_notice send_friend_request send_message unblock_user update_profile',
+  'accept_rules answer_friend_request block_user buy_item cancel_friend_request chat_visible claim_guest_coins conversation delete_message delete_my_account earn_coins export_my_data featured_games friend_profile log_client_error mark_read mfa_ok mod_add mod_errors mod_lift mod_list mod_queue mod_remove mod_resolve my_friends my_profile norm recommend_game remove_friend report_message report_name search_games seen_notice send_friend_request send_message unblock_user update_profile',
   'con sesión solo se llaman las funciones de la web');
 -- Todas las tablas tienen clave primaria
 select pg_temp.ok(coalesce((select string_agg(c.relname, ', ') from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'

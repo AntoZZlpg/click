@@ -7,6 +7,7 @@ import { esc } from './cover.js';
 import { REPORT_REASONS, explainChat, day } from './chat.js';
 import { createCatalog } from './catalog.js';
 import { gameHash } from './links.js';
+import { cleanCode, FRIEND_ERRORS } from './friends.js';
 
 const LIB = 'vendor/supabase-2.120.0.js';
 const $ = id => document.getElementById(id);
@@ -215,6 +216,88 @@ $('modQueue').addEventListener('click', async e => {
   }
 });
 
+// ---------- Equipo de moderación ----------
+const TEAM_ERRORS = {
+  codigo: FRIEND_ERRORS.codigo,
+  ya_moderador: 'Esa persona ya está en el equipo.',
+  muchos_moderadores: 'El equipo ya tiene 10 personas. Quita a alguien antes de añadir a otra.',
+  eres_tu: 'No puedes quitarte a ti del equipo.',
+  no_existe: 'Esa persona ya no estaba en el equipo.',
+};
+const teamError = err => TEAM_ERRORS[err?.message] ?? explainChat(err);
+let team = [];
+let removing = null; // id de quien se va a quitar (pide confirmación)
+
+function renderTeam() {
+  $('modTeamList').innerHTML = team.map(m => {
+    const who = esc(m.name || 'Jugador');
+    const ask = removing === m.id
+      ? `<span class="mod__sure">¿Quitar a ${who} del equipo?
+          <button class="btn btn--sm" type="button" data-remove-yes="${esc(m.id)}">Sí, quitar</button>
+          <button class="btn btn--quiet btn--sm" type="button" data-remove-no>No</button></span>`
+      : (m.me ? '' : `<button class="btn btn--quiet btn--sm" type="button" data-remove="${esc(m.id)}">Quitar</button>`);
+    return `<li>
+      <span class="mod__face" aria-hidden="true">${avatarSvg(m.avatar ?? {}, { size: 40 })}</span>
+      <span class="mod__who"><b>${who}${m.me ? ' (tú)' : ''}</b> <span class="mod__meta">${esc(m.code ?? '')}</span>
+        ${m.two_step ? '' : '<span class="mod__meta mod__warn">Aún no puede moderar hasta que active la verificación en dos pasos.</span>'}</span>
+      ${ask}
+    </li>`;
+  }).join('');
+}
+
+async function showTeam() {
+  try {
+    team = await rpc('mod_list') ?? [];
+  } catch {
+    return;
+  }
+  renderTeam();
+  $('modTeam').hidden = false;
+}
+
+$('modTeamAdd').addEventListener('submit', async e => {
+  e.preventDefault();
+  const input = e.target.elements.code;
+  const btn = e.target.querySelector('button[type="submit"]');
+  const say = (text, error = false) => { $('modTeamSay').textContent = text; $('modTeamSay').classList.toggle('is-error', error); };
+  const code = cleanCode(input.value);
+  if (!code) return say(TEAM_ERRORS.codigo, true);
+  btn.disabled = true;
+  say('Añadiendo…');
+  try {
+    await rpc('mod_add', { p_code: code });
+    team = await rpc('mod_list') ?? team;
+    renderTeam();
+    const who = team.find(m => m.code === code);
+    input.value = '';
+    say(`${who?.name || 'Esa persona'} ya está en el equipo.`);
+  } catch (err) {
+    say(teamError(err), true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('modTeamList').addEventListener('click', async e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.remove) { removing = b.dataset.remove; renderTeam(); $('modTeamList').querySelector('[data-remove-yes]')?.focus(); return; }
+  if (b.hasAttribute('data-remove-no')) { removing = null; renderTeam(); return; }
+  if (b.dataset.removeYes) {
+    b.disabled = true;
+    try {
+      await rpc('mod_remove', { p_user: b.dataset.removeYes });
+      team = team.filter(m => m.id !== b.dataset.removeYes);
+      $('modTeamSay').textContent = '';
+    } catch (err) {
+      $('modTeamSay').textContent = teamError(err);
+      $('modTeamSay').classList.add('is-error');
+    }
+    removing = null;
+    renderTeam();
+  }
+});
+
 async function showErrors() {
   let list;
   try {
@@ -257,6 +340,7 @@ async function start() {
     return state(esc(explainChat(err)));
   }
   render();
+  showTeam();
   showErrors();
 }
 

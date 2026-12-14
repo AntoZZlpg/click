@@ -25,6 +25,17 @@
   <p class="mod__state" id="modState" role="status">Cargando…</p>
   <p class="mod__count" id="modCount" role="status" hidden></p>
   <div class="mod__queue" id="modQueue"></div>
+  <section class="mod__team" id="modTeam" aria-labelledby="modTeamTitle" hidden>
+    <h2 id="modTeamTitle">Equipo de moderación</h2>
+    <p class="mod__meta">Añade solo a personas adultas y de confianza. Para moderar necesitan activar la verificación en dos pasos en Tu cuenta → Seguridad.</p>
+    <ul class="mod__people" id="modTeamList"></ul>
+    <form class="mod__add" id="modTeamAdd" novalidate>
+      <label class="field"><span>Código de amigo</span>
+        <input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CK-12345678" maxlength="20"></label>
+      <button class="btn btn--sm" type="submit">Añadir al equipo</button>
+      <p class="acct__msg mod__say" role="status" id="modTeamSay"></p>
+    </form>
+  </section>
   <section class="mod__errs" id="modErrors" aria-labelledby="modErrorsTitle" hidden>
     <h2 id="modErrorsTitle">Errores de la web</h2>
     <p class="mod__meta">Lo que ha fallado en el navegador de alguien en los últimos 7 días, del más reciente al más antiguo. No dice quién.</p>

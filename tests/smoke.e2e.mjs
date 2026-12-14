@@ -605,6 +605,8 @@ function fakeSupabase(n = 100) {
     messages: [],
     modQueue: [], // denuncias que ve quien modera (mod_queue)
     modErrors: [], // errores de la web que ve quien modera (mod_errors)
+    modTeam: [{ id: '00000000-0000-4000-8000-000000000001', name: 'Ana', code: 'CK-12345678', avatar: {}, me: true, two_step: true }],
+    codes: { 'CK-66666666': { id: 'u6', name: 'Nuevo', avatar: {} } }, // quién tiene cada código (para mod_add)
   };
   const handler = async route => {
     const u = new URL(route.request().url());
@@ -765,6 +767,19 @@ function fakeSupabase(n = 100) {
     // Moderación (0010)
     if (path === 'rpc/log_client_error') return route.fulfill({ status: 204, headers: cors });
     if (path === 'rpc/mod_errors') return fr.mod?.moderator && !fr.mod.needs_2fa ? ok(account.modErrors) : refuse('no_moderador');
+    if (path === 'rpc/mod_list') return fr.mod?.moderator && !fr.mod.needs_2fa ? ok(account.modTeam) : refuse('no_moderador');
+    if (path === 'rpc/mod_add') {
+      const code = String(body?.p_code ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/^(?:CK)?(\d{8})$/, 'CK-$1');
+      const who = account.codes[code];
+      if (!who) return refuse('codigo');
+      if (account.modTeam.some(m => m.code === code)) return refuse('ya_moderador');
+      account.modTeam.push({ ...who, code, me: false, two_step: false });
+      return route.fulfill({ status: 204, headers: cors });
+    }
+    if (path === 'rpc/mod_remove') {
+      account.modTeam = account.modTeam.filter(m => m.id !== body?.p_user);
+      return route.fulfill({ status: 204, headers: cors });
+    }
     if (path === 'rpc/mod_queue') return fr.mod?.moderator && !fr.mod.needs_2fa ? ok(account.modQueue) : refuse('no_moderador');
     if (path === 'rpc/mod_resolve') {
       if (!account.modQueue.some(r => r.id === body?.p_report)) return refuse('no_existe');
@@ -1941,6 +1956,56 @@ test('moderation: the moderator sees the errors the site had this week', async (
   assert.match(items[1], /\/moderacion\.html/);
   assert.match(items[1], /1 vez\b/);
   assert.equal(await page.locator('#modErrors li b:text("raro")').count(), 0, 'el mensaje se muestra como texto, no como HTML');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('moderation: the team shows who moderates and adds someone by friend code', async () => {
+  const { fake, ctx, page, errors } = await modPage(MODERATOR);
+  await page.waitForSelector('#modTeam:not([hidden]) li');
+  const me = page.locator('#modTeamList li').first();
+  assert.match(await me.textContent(), /Ana/);
+  assert.match(await me.textContent(), /\(tú\)/);
+  assert.equal(await me.locator('[data-remove]').count(), 0, 'nadie se quita a sí mismo');
+  // Un código mal escrito no llega al servidor
+  await page.fill('#modTeamAdd input[name="code"]', 'hola');
+  await page.click('#modTeamAdd button[type="submit"]');
+  await page.waitForFunction(() => /CK- y 8 cifras/.test(document.querySelector('#modTeamSay').textContent));
+  assert.equal(rpcBodies(fake, 'mod_add').length, 0);
+  // Uno que no existe lo dice el servidor
+  await page.fill('#modTeamAdd input[name="code"]', 'CK-00000000');
+  await page.click('#modTeamAdd button[type="submit"]');
+  await page.waitForFunction(() => /No hay nadie con ese código/.test(document.querySelector('#modTeamSay').textContent));
+  // Uno bueno, escrito de cualquier forma
+  await page.fill('#modTeamAdd input[name="code"]', 'ck 6666 6666');
+  await page.click('#modTeamAdd button[type="submit"]');
+  await page.waitForFunction(() => document.querySelectorAll('#modTeamList li').length === 2);
+  assert.deepEqual(rpcBodies(fake, 'mod_add').at(-1), { p_code: 'CK-66666666' });
+  const added = page.locator('#modTeamList li').nth(1);
+  assert.match(await added.textContent(), /Nuevo/);
+  assert.match(await added.textContent(), /no puede moderar hasta que active la verificación en dos pasos/);
+  assert.match(await page.textContent('#modTeamSay'), /Nuevo ya está en el equipo/);
+  assert.equal(await page.inputValue('#modTeamAdd input[name="code"]'), '');
+  assert.deepEqual(errors.filter(e => !/status of 400/.test(e)), []);
+  await ctx.close();
+});
+
+test('moderation: removing someone from the team asks first', async () => {
+  const { fake, ctx, page, errors } = await modPage(a => {
+    MODERATOR(a);
+    a.modTeam.push({ id: 'u6', name: 'Nuevo', code: 'CK-66666666', avatar: {}, me: false, two_step: true });
+  });
+  await page.waitForSelector('#modTeamList li [data-remove]');
+  await page.click('#modTeamList li [data-remove]');
+  await page.waitForSelector('#modTeamList [data-remove-yes]');
+  assert.match(await page.textContent('#modTeamList'), /¿Quitar a Nuevo del equipo\?/);
+  assert.equal(rpcBodies(fake, 'mod_remove').length, 0);
+  await page.click('#modTeamList [data-remove-no]');
+  await page.waitForSelector('#modTeamList [data-remove-yes]', { state: 'detached' });
+  await page.click('#modTeamList li [data-remove]');
+  await page.click('#modTeamList [data-remove-yes]');
+  await page.waitForFunction(() => document.querySelectorAll('#modTeamList li').length === 1);
+  assert.deepEqual(rpcBodies(fake, 'mod_remove'), [{ p_user: 'u6' }]);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
