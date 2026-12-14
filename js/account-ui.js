@@ -149,11 +149,48 @@ export function initAccount({ url, key, captchaKey = '', store, sound, wallet, c
       state.textContent = on ? 'Activada: al entrar te pedimos también el código de tu app.' : 'Desactivada.';
       $('acctMfaOffer').hidden = on || !!enrolling;
       $('acctMfaOffBox').hidden = !on;
+      showDevices(data.totp);
       return data;
     } catch (err) {
       console.warn(err);
       state.textContent = 'No se pudo comprobar ahora.';
       return null;
+    }
+  }
+
+  // Aparatos con la app: se puede quitar uno si queda otro (quitar el último es desactivar)
+  const MAX_DEVICES = 5;
+  const day = iso => (iso ? new Date(iso).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
+  function showDevices(totp) {
+    const list = $('acctMfaList');
+    const devices = [...totp].sort((a, b) => String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')));
+    list.replaceChildren(...devices.map((f, i) => {
+      const li = document.createElement('li');
+      const name = document.createElement('span');
+      name.textContent = `Aparato ${i + 1}${f.created_at ? `, desde el ${day(f.created_at)}` : ''}`;
+      li.append(name);
+      if (devices.length > 1) {
+        const b = document.createElement('button');
+        Object.assign(b, { type: 'button', className: 'btn btn--quiet btn--sm', textContent: 'Quitar' });
+        b.setAttribute('aria-label', `Quitar el aparato ${i + 1}`);
+        b.addEventListener('click', () => removeDevice(f.id, b));
+        li.append(b);
+      }
+      return li;
+    }));
+    $('acctMfaDevices').hidden = !devices.length || !!enrolling;
+    $('acctMfaAdd').hidden = devices.length >= MAX_DEVICES;
+  }
+  async function removeDevice(id, b) {
+    b.disabled = true;
+    try {
+      const { error } = await client.auth.mfa.unenroll({ factorId: id });
+      if (error) throw error;
+      await refreshMfa();
+      msg('in', 'Aparato quitado. Su app ya no sirve para entrar.');
+    } catch (err) {
+      b.disabled = false;
+      msg('in', explain(err, 'No se pudo quitar. Vuelve a probar.'), true);
     }
   }
 
@@ -326,9 +363,13 @@ export function initAccount({ url, key, captchaKey = '', store, sound, wallet, c
       const c = await getClient();
       const { data: list, error: listError } = await c.auth.mfa.listFactors();
       if (listError) throw listError;
-      const factor = list.totp[0];
-      if (!factor) throw new Error('No hay ninguna app de autenticación activada');
-      const { error } = await c.auth.mfa.challengeAndVerify({ factorId: factor.id, code });
+      if (!list.totp.length) throw new Error('No hay ninguna app de autenticación activada');
+      // Con varios aparatos no hace falta elegir: se prueba el código con cada uno
+      let error = null;
+      for (const factor of list.totp) {
+        ({ error } = await c.auth.mfa.challengeAndVerify({ factorId: factor.id, code }));
+        if (!error || !/mfa_verification_failed|invalid.*code/i.test(`${error.code ?? ''} ${error.message ?? ''}`)) break;
+      }
       if (error) throw error;
       msg('mfa');
       forms.mfa.reset();
@@ -347,17 +388,23 @@ export function initAccount({ url, key, captchaKey = '', store, sound, wallet, c
 
   // Activar la verificación en dos pasos: QR para la app y un código para confirmar
   const enrollForm = $('acctEnrollForm');
-  $('acctMfaOn').addEventListener('click', async () => {
-    const b = $('acctMfaOn');
+  let adding = false; // añadiendo otro aparato (ya había uno)
+  async function startEnroll(b) {
     b.disabled = true;
     msg('in');
     try {
       // Un intento anterior a medias deja un factor sin verificar: se quita antes de empezar
       const { data: list } = await client.auth.mfa.listFactors();
       for (const f of list?.all ?? []) if (f.status !== 'verified') await client.auth.mfa.unenroll({ factorId: f.id });
-      const { data, error } = await client.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'CLICK!' });
+      // Supabase no deja repetir el nombre: CLICK!, CLICK! 2, CLICK! 3…
+      const taken = new Set((list?.all ?? []).filter(f => f.status === 'verified').map(f => f.friendly_name));
+      let n = 1;
+      while (taken.has(n === 1 ? 'CLICK!' : `CLICK! ${n}`)) n++;
+      adding = taken.size > 0;
+      const { data, error } = await client.auth.mfa.enroll({ factorType: 'totp', friendlyName: n === 1 ? 'CLICK!' : `CLICK! ${n}` });
       if (error) throw error;
       enrolling = data.id;
+      $('acctMfaDevices').hidden = true;
       $('acctQr').src = data.totp.qr_code;
       $('acctSecret').textContent = data.totp.secret;
       enrollForm.reset();
@@ -366,9 +413,11 @@ export function initAccount({ url, key, captchaKey = '', store, sound, wallet, c
       $('acctEnroll').hidden = false;
       enrollForm.elements.code.focus();
     } catch (err) {
-      msg('in', explain(err, 'No se pudo empezar a activarla. Vuelve a probar.'), true);
+      msg('in', explain(err, adding ? 'No se pudo empezar a añadirlo. Vuelve a probar.' : 'No se pudo empezar a activarla. Vuelve a probar.'), true);
     } finally { b.disabled = false; }
-  });
+  }
+  $('acctMfaOn').addEventListener('click', () => startEnroll($('acctMfaOn')));
+  $('acctMfaAdd').addEventListener('click', () => startEnroll($('acctMfaAdd')));
   enrollForm.addEventListener('submit', async e => {
     e.preventDefault();
     const code = enrollForm.elements.code.value.replace(/\D/g, '');
@@ -381,7 +430,8 @@ export function initAccount({ url, key, captchaKey = '', store, sound, wallet, c
       enrolling = null;
       $('acctEnroll').hidden = true;
       await refreshMfa();
-      msg('in', 'Verificación en dos pasos activada. La próxima vez que entres te pediremos el código de la app.');
+      msg('in', adding ? 'Aparato añadido. Al entrar vale el código de cualquiera de tus aparatos.'
+        : 'Verificación en dos pasos activada. La próxima vez que entres te pediremos el código de la app.');
       sound.play('fanfare');
     } catch (err) {
       say(enrollForm, explain(err, 'No se pudo activar. Vuelve a probar.'), true);

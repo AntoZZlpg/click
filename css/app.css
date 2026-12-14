@@ -558,12 +558,15 @@ dialog { color: var(--ink); }
 .acct__danger p { margin: 8px 0 12px; color: var(--ink-2); }
 .acct__sec { display: grid; gap: 10px; border-top: 2px solid var(--line); padding-top: 14px; }
 .acct__sec h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; }
-.acct__sec > p { margin: 0; font-weight: 700; }
+.acct__sec > p:not(.acct__note) { margin: 0; font-weight: 700; }
+.acct__sec > .btn { justify-self: start; }
 .acct__sec > div { display: grid; gap: 10px; justify-items: start; }
 .acct__note { margin: 0; color: var(--ink-2); font-size: var(--fs-sm); }
 .acct__note a { color: inherit; font-weight: 700; }
 .acct__enroll p { margin: 0; }
 .acct__enroll code { font-weight: 800; letter-spacing: 0.08em; overflow-wrap: anywhere; color: var(--ink); }
+.acct__devices { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
+.acct__devices li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 4px 4px 4px 12px; border: 2px solid var(--line); border-radius: 14px; font-weight: 700; }
 /* ---------- Tu cuenta: pestañas, perfil, avatar y tienda ---------- */
 .acct.acct--in { width: min(620px, 94vw); }
 /* Solo se desplaza el contenido (no la cabecera), para que la vista previa de la tienda se quede arriba */

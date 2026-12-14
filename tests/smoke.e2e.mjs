@@ -643,14 +643,17 @@ function fakeSupabase(n = 100) {
     // Verificación en dos pasos (TOTP): el código bueno es 654321
     if (u.pathname === '/auth/v1/user') return ok(user());
     if (u.pathname === '/auth/v1/factors' && req.method() === 'POST') {
-      account.factors.push({ id: 'f1', factor_type: 'totp', friendly_name: body.friendly_name, status: 'unverified' });
-      return ok({ id: 'f1', type: 'totp', friendly_name: body.friendly_name, totp: { qr_code: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>', secret: 'ABCDEF', uri: 'otpauth://totp/CLICK' } });
+      // Como Supabase: el nombre no se puede repetir
+      if (account.factors.some(f => f.friendly_name === body.friendly_name)) return route.fulfill({ status: 422, headers: cors, contentType: 'application/json', body: JSON.stringify({ code: 422, error_code: 'mfa_factor_name_conflict', msg: 'A factor with the friendly name already exists' }) });
+      const id = `f${account.factors.reduce((m, f) => Math.max(m, Number(f.id.slice(1)) || 0), 0) + 1}`;
+      account.factors.push({ id, factor_type: 'totp', friendly_name: body.friendly_name, status: 'unverified', created_at: new Date().toISOString() });
+      return ok({ id, type: 'totp', friendly_name: body.friendly_name, totp: { qr_code: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>', secret: 'ABCDEF', uri: 'otpauth://totp/CLICK' } });
     }
     const fac = u.pathname.match(/^\/auth\/v1\/factors\/([^/]+)(?:\/(challenge|verify))?$/);
     if (fac && req.method() === 'DELETE') { account.factors = account.factors.filter(f => f.id !== fac[1]); return ok({ id: fac[1] }); }
     if (fac?.[2] === 'challenge') return ok({ id: 'c1', type: 'totp', expires_at: Math.floor(Date.now() / 1000) + 300 });
     if (fac?.[2] === 'verify') {
-      if (body?.code !== '654321') return route.fulfill({ status: 422, headers: cors, contentType: 'application/json', body: JSON.stringify({ code: 422, error_code: 'mfa_verification_failed', msg: 'Invalid TOTP code entered' }) });
+      if (body?.code !== (account.codes?.[fac[1]] ?? '654321')) return route.fulfill({ status: 422, headers: cors, contentType: 'application/json', body: JSON.stringify({ code: 422, error_code: 'mfa_verification_failed', msg: 'Invalid TOTP code entered' }) });
       account.factors = account.factors.map(f => (f.id === fac[1] ? { ...f, status: 'verified' } : f));
       account.aal = 'aal2';
       return ok(session());
@@ -1531,7 +1534,7 @@ test('account: without an anti-bot key nothing is loaded from Cloudflare', async
 
 async function signedInPage({ factors = [] } = {}) {
   const fake = fakeSupabase(100);
-  fake.account.factors = factors;
+  fake.account.factors = factors.map(f => ({ ...f }));
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
   await serve(ctx, { supabase: fake.handler });
   await ctx.addInitScript(() => localStorage.setItem('click.booted', 'true'));
@@ -1611,6 +1614,70 @@ test('account: turn two-step verification off, and sign out on every device', as
   await page.waitForSelector('#acctEmail:not([hidden])');
   assert.match(await page.textContent('#acctEmail [role="status"]'), /todos tus dispositivos/);
   assert.ok(fake.writes.some(w => w.path === '/auth/v1/logout' && /scope=global/.test(w.search)));
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+const SECOND = { id: 'f2', factor_type: 'totp', friendly_name: 'CLICK! 2', status: 'verified', created_at: '2026-12-10T10:00:00Z' };
+
+test('account: add a second device, and the code of either one lets you in', async () => {
+  const { fake, ctx, page, errors } = await signedInPage({ factors: VERIFIED });
+  fake.account.codes = { f2: '777777' };
+  await page.waitForSelector('#acctMfa:not([hidden])');
+  await page.fill('#acctMfa input', '654321');
+  await page.click('#acctMfa button[type="submit"]');
+  await page.waitForSelector('#acctIn:not([hidden])');
+  await page.click('#tabSeguridad');
+  await page.waitForSelector('#acctMfaList li');
+  assert.equal(await page.locator('#acctMfaList li').count(), 1);
+  assert.equal(await page.locator('#acctMfaList button').count(), 0, 'con un solo aparato no se quita: se desactiva');
+  await page.click('#acctMfaAdd');
+  await page.waitForSelector('#acctEnroll:not([hidden])');
+  await page.fill('#acctEnrollForm input', '777777');
+  await page.click('#acctEnrollForm button[type="submit"]');
+  await page.waitForFunction(() => document.querySelectorAll('#acctMfaList li').length === 2);
+  assert.match(await page.textContent('#acctIn'), /Aparato añadido/);
+  assert.equal(fake.account.factors.length, 2);
+  assert.ok(fake.account.factors.every(f => f.status === 'verified'));
+  assert.notEqual(fake.account.factors[1].friendly_name, fake.account.factors[0].friendly_name);
+  // Al volver a entrar vale el código del segundo aparato, sin elegir nada
+  await page.click('#acctOut');
+  await page.waitForSelector('#acctEmail:not([hidden])');
+  await page.click('#acctEmail button[type="submit"]');
+  await page.fill('#acctCode input', '123456');
+  await page.click('#acctCode button[type="submit"]');
+  await page.waitForSelector('#acctMfa:not([hidden])');
+  await page.fill('#acctMfa input', '777777');
+  await page.click('#acctMfa button[type="submit"]');
+  await page.waitForSelector('#acctIn:not([hidden])');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('account: with two devices, a wrong code still says it is wrong', async () => {
+  const { ctx, page } = await signedInPage({ factors: [...VERIFIED, SECOND] });
+  await page.waitForSelector('#acctMfa:not([hidden])');
+  await page.fill('#acctMfa input', '222222');
+  await page.click('#acctMfa button[type="submit"]');
+  await page.waitForFunction(() => /no vale/.test(document.querySelector('#acctMfa [role="status"]').textContent));
+  assert.equal(await page.isVisible('#acctIn'), false);
+  await ctx.close();
+});
+
+test('account: remove one of two devices and keep the other', async () => {
+  const { fake, ctx, page, errors } = await signedInPage({ factors: [...VERIFIED, SECOND] });
+  await page.waitForSelector('#acctMfa:not([hidden])');
+  await page.fill('#acctMfa input', '654321');
+  await page.click('#acctMfa button[type="submit"]');
+  await page.waitForSelector('#acctIn:not([hidden])');
+  await page.click('#tabSeguridad');
+  await page.waitForFunction(() => document.querySelectorAll('#acctMfaList li').length === 2);
+  assert.match(await page.textContent('#acctMfaList'), /10\/12\/2026/);
+  await page.locator('#acctMfaList li').nth(1).locator('button').click();
+  await page.waitForFunction(() => document.querySelectorAll('#acctMfaList li').length === 1);
+  assert.ok(fake.writes.some(w => w.method === 'DELETE' && w.path === '/auth/v1/factors/f2'));
+  assert.match(await page.textContent('#acctMfaState'), /activada/i);
+  assert.doesNotMatch(await page.textContent('#acctMfaState'), /desactivada/i);
   assert.deepEqual(errors, []);
   await ctx.close();
 });

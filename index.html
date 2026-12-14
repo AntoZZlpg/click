@@ -443,6 +443,11 @@
             <p class="acct__msg" role="status"></p>
           </form>
         </div>
+        <div id="acctMfaDevices" hidden>
+          <ul class="acct__devices" id="acctMfaList" aria-label="Aparatos con la app de autenticación"></ul>
+          <p class="acct__note">Por si pierdes el móvil, puedes añadir otro aparato (una tablet, otro móvil). Al entrar vale el código de cualquiera de ellos.</p>
+          <button class="btn btn--quiet" type="button" id="acctMfaAdd">Añadir otro aparato</button>
+        </div>
         <details class="acct__danger" id="acctMfaOffBox" hidden>
           <summary>Desactivar la verificación en dos pasos</summary>
           <p>Para entrar volverá a bastar con el código del correo.</p>
