@@ -13,6 +13,7 @@ test('reportMail: says how many reports there are and where to review them, noth
   assert.match(m.textContent, /https:\/\/click-psi-eight\.vercel\.app\/moderacion\.html/);
   assert.match(m.textContent, /no incluye/);
   assert.equal(reportMail({ ...due, new: 1, pending: 1 }, 'w@x.test').subject, 'CLICK!: 1 denuncia nueva');
+  assert.match(reportMail({ ...due, new: 1, pending: 1 }, 'w@x.test').textContent, /^Hay 1 denuncia nueva \(1 pendiente en total\)\./);
 });
 
 test('notify: does nothing when the database says it is not time', async () => {

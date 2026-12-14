@@ -8,7 +8,7 @@ export function reportMail(due, from) {
     sender: { email: from, name: 'CLICK!' },
     to: due.to.map(email => ({ email })),
     subject: `CLICK!: ${what}`,
-    textContent: `Hay ${what} (${due.pending} pendientes en total).\n\n`
+    textContent: `Hay ${what} (${due.pending} ${due.pending === 1 ? 'pendiente' : 'pendientes'} en total).\n\n`
       + `Por seguridad, este correo no incluye lo denunciado. Revísalo en ${SITE}/moderacion.html `
       + '(te pedirá tu verificación en dos pasos).\n',
   };
