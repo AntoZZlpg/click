@@ -572,4 +572,38 @@ select pg_temp.ok((select jsonb_array_length(d->'reports_about_me') = 1 and d->'
 select pg_temp.ok((select jsonb_array_length(d->'notices') = 1 from ex), 'mis datos: los avisos');
 select pg_temp.ok((select not d::text ~ 'nota de hugo|f2@|f3@|00000000-0000-0000-0000-0000000000f2|00000000-0000-0000-0000-0000000000f3' from ex), 'mis datos: nada que delate a otros (quién denuncia, correos, identificadores)');
 
+-- Revisión de seguridad: qué funciones se pueden llamar desde la web
+-- Sin sesión, solo las del buscador; y nadie puede llamar a mano las de los disparadores
+select pg_temp.ok(coalesce((select string_agg(p.proname, ', ' order by p.proname) from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and has_function_privilege('anon', p.oid, 'execute')
+      and p.proname not in ('search_games', 'featured_games', 'norm')), '') = '',
+  'sin sesión solo se llaman las funciones del buscador');
+select pg_temp.ok(not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace
+    and p.prorettype in ('trigger'::regtype, 'event_trigger'::regtype)
+    and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))),
+  'nadie llama a mano a las funciones de los disparadores');
+-- El alta sigue creando el perfil aunque quien da de alta no pueda llamar a la función del disparador
+do $$ begin if not exists (select from pg_roles where rolname = 'alta_prueba') then create role alta_prueba nologin; end if; end $$;
+grant usage on schema auth to alta_prueba;
+grant insert on auth.users to alta_prueba;
+select pg_temp.ok(not has_function_privilege('alta_prueba', 'public.handle_new_user()', 'execute'), 'quien da de alta no llama a mano al disparador');
+set role alta_prueba;
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000d1', 'alta@ejemplo.test');
+reset role;
+select pg_temp.ok(exists (select 1 from profiles where id = '00000000-0000-0000-0000-0000000000d1'), 'al darse de alta se crea el perfil');
+delete from auth.users where id = '00000000-0000-0000-0000-0000000000d1';
+-- Con sesión, solo las que usa la web (o las reglas de acceso: mfa_ok, chat_visible). Una función nueva se añade aquí a conciencia.
+select pg_temp.ok(coalesce((select string_agg(p.proname, ' ' order by p.proname) from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and has_function_privilege('authenticated', p.oid, 'execute')), '') =
+  'accept_rules answer_friend_request block_user buy_item cancel_friend_request chat_visible claim_guest_coins conversation delete_message delete_my_account earn_coins export_my_data featured_games friend_profile mark_read mfa_ok mod_lift mod_queue mod_resolve my_friends my_profile norm recommend_game remove_friend report_message report_name search_games seen_notice send_friend_request send_message unblock_user update_profile',
+  'con sesión solo se llaman las funciones de la web');
+-- Todas las tablas tienen clave primaria
+select pg_temp.ok(coalesce((select string_agg(c.relname, ', ') from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
+    and not exists (select 1 from pg_constraint k where k.conrelid = c.oid and k.contype = 'p')), '') = '', 'todas las tablas tienen clave primaria');
+-- Cada clave ajena tiene un índice que empieza por ella (borrar una cuenta o un juego no recorre tablas enteras)
+select pg_temp.ok(coalesce((select string_agg(k.conname, ', ') from pg_constraint k
+    where k.contype = 'f' and k.connamespace = 'public'::regnamespace
+      and not exists (select 1 from pg_index i where i.indrelid = k.conrelid
+                      and (i.indkey::int2[])[0:cardinality(k.conkey) - 1] = k.conkey)), '') = '', 'cada clave ajena tiene su índice');
+
 select 'todo bien' as resultado;

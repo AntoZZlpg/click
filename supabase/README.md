@@ -57,3 +57,13 @@ pg_restore --data-only --no-owner -d "<cadena de conexión>" copia.dump
 
 ## Pruebas
 `npm test` aplica las migraciones en un Postgres local (si lo hay) y comprueba los permisos.
+
+## Revisión de seguridad (avisos del panel)
+
+Lo que el panel de Supabase sigue avisando es a propósito:
+
+- **Funciones `security definer` que puede llamar `authenticated`**: son las de la web. La lista exacta está en `tests/db/checks.sql` («con sesión solo se llaman las funciones de la web»); una función nueva se añade ahí a conciencia.
+- **Tablas con RLS y sin reglas**: solo se tocan desde esas funciones; desde la web no se leen ni se escriben.
+- **Vista `catalog` visible sin sesión**: es el catálogo público.
+- **Contraseñas filtradas**: no aplica, se entra con un código por correo.
+- **Índices sin usar**: la web tiene poco tráfico; se dejan.
