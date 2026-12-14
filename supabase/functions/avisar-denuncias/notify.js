@@ -25,7 +25,8 @@ export async function notify({ due, undo, send, from }) {
   try {
     await send(reportMail(d, from));
   } catch (e) {
-    await undo(d.since);
+    // Si tampoco se puede devolver el turno, lo que importa es por qué no salió el correo
+    await undo(d.since).catch(() => {});
     throw e;
   }
   return 'enviado';

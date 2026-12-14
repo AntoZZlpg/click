@@ -40,3 +40,9 @@ test('notify: if the mail does not go out, it gives the turn back so it is tried
     /Brevo 401/);
   assert.deepEqual(undone, ['2026-12-14T10:00:00Z']);
 });
+
+test('notify: if giving the turn back also fails, the original error is the one reported', async () => {
+  await assert.rejects(
+    notify({ due: async () => due, undo: async () => { throw new Error('respuesta vacía'); }, send: async () => { throw new Error('Brevo 401'); }, from: 'w@x.test' }),
+    /Brevo 401/);
+});

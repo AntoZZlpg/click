@@ -21,8 +21,9 @@ Deno.serve(async req => {
         method: 'POST', body: JSON.stringify(args),
         headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       });
-      if (!res.ok) throw new Error(`Base de datos, ${fn}: ${res.status}`);
-      return res.json();
+      if (!res.ok) throw new Error(`Base de datos, ${fn}: ${res.status} ${(await res.text()).slice(0, 300)}`);
+      const text = await res.text(); // las funciones sin resultado (void) responden vacío
+      return text ? JSON.parse(text) : null;
     };
     const result = await notify({
       due: () => rpc('report_mail_due'),
